@@ -19,9 +19,12 @@ if(PLLM_SANITIZE)
 endif()
 
 add_library(pocketllm_core STATIC
+  src/float_model.cpp
   src/json.cpp
   src/mapped_file.cpp
+  src/model_config.cpp
   src/safetensors.cpp
+  src/sampler.cpp
   src/tokenizer.cpp
 )
 target_include_directories(pocketllm_core PUBLIC src)
@@ -29,16 +32,38 @@ target_include_directories(pocketllm_core PUBLIC src)
 enable_testing()
 set(PLLM_DATA "${CMAKE_SOURCE_DIR}/tests/data")
 set(PLLM_MODELS "${CMAKE_SOURCE_DIR}/models")
-# Every test is an executable in tests/, run as: test <data dir> <models dir>.
+# Every test is an executable in tests/, run as: test <data dir> <models dir> [argument]. Extra
+# arguments to pllm_test register the test once for each of them.
 # label "unit" needs only the repository, "model" also needs tools/download_models.sh.
 function(pllm_test name label)
   add_executable(${name} tests/${name}.cpp)
   target_link_libraries(${name} PRIVATE pocketllm_core)
-  add_test(NAME ${name} COMMAND ${name} ${PLLM_DATA} ${PLLM_MODELS})
-  set_tests_properties(${name} PROPERTIES LABELS ${label} TIMEOUT 1500)
+  if(ARGN)
+    foreach(arg ${ARGN})
+      # Both models run the same code; under ThreadSanitizer the larger one would take an hour.
+      if(PLLM_SANITIZE STREQUAL "thread" AND arg STREQUAL "360M")
+        continue()
+      endif()
+      add_test(NAME ${name}_${arg} COMMAND ${name} ${PLLM_DATA} ${PLLM_MODELS} ${arg})
+      set_tests_properties(${name}_${arg} PROPERTIES LABELS ${label} TIMEOUT 3000)
+    endforeach()
+  else()
+    add_test(NAME ${name} COMMAND ${name} ${PLLM_DATA} ${PLLM_MODELS})
+    set_tests_properties(${name} PROPERTIES LABELS ${label} TIMEOUT 3000)
+  endif()
+  # Sanitizers make the model about ten times slower, so there the long comparisons use fewer
+  # prompts. The code paths are the same, and release builds always run everything.
+  if(PLLM_SANITIZE)
+    target_compile_definitions(${name} PRIVATE PLLM_FEWER_PROMPTS)
+  endif()
 endfunction()
 
 pllm_test(test_json unit)
 pllm_test(test_safetensors unit)
+pllm_test(test_sampler unit)
 pllm_test(test_tokenizer model)
 pllm_test(test_real_files model)
+pllm_test(test_float_model model 135M 360M)
+
+add_executable(bench_float tests/bench_float.cpp)
+target_link_libraries(bench_float PRIVATE pocketllm_core)

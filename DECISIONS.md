@@ -13,3 +13,12 @@ One line of reason each, newest phase last.
 - **`-ffp-contract=off` everywhere**: the compiler must not fuse multiply-adds on its own, so all builds round alike.
 - **The wikitext test split is committed (1.3 MB, CC BY-SA)**: tests need no Python that way; total reference data stays under 5 MB.
 - **Tests that need model files fail when the files are missing** instead of being skipped: a skipped test looks like a pass.
+
+## Phase 2
+
+- **Logit tolerance 5e-4**: float32 sums taken in another order than PyTorch's differ by rounding. The largest difference measured over 312 logit vectors is 1.2e-4 on values around 10 to 30 (4 to 12 parts per million); the limit leaves a factor of 4 for other compilers and is far below what could hide a real error.
+- **Identical greedy text is checked on 52 prompts x 100 tokens per model**, running on past the end-of-turn token so that every prompt really gives 100 comparisons.
+- **The reference stores 202 logits per position plus the log-sum-exp and norm of all 49,152**: the summaries cover the rest at 0.5 MB per model instead of 30 MB.
+- **`FloatModel` stays in the repository as a simple, readable oracle**: the fast engine is checked against it and it is the baseline for speed claims.
+- **Own random generator (splitmix64)**: the same seed gives the same text on every platform, which `std::` distributions do not guarantee.
+- **Sanitizer builds compare only prompts of up to 60 tokens, and ThreadSanitizer only the 135M model**: they run the same code 10 to 50 times slower; release builds always run all 52 prompts on both models.

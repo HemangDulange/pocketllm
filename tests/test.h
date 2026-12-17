@@ -19,7 +19,13 @@ namespace test {
 
 inline int failures = 0;
 inline long checks = 0;
-inline std::string data_dir, models_dir;
+inline std::string data_dir, models_dir, argument;
+
+#ifdef PLLM_FEWER_PROMPTS
+inline constexpr bool kFewer = true;
+#else
+inline constexpr bool kFewer = false;
+#endif
 
 inline void fail(const char* file, int line, const std::string& what) {
   if (++failures <= 20) std::cerr << file << ":" << line << ": " << what << "\n";
@@ -117,6 +123,7 @@ class Reader {
 inline int run(int argc, char** argv, void (*body)()) {
   data_dir = argc > 1 ? argv[1] : "tests/data";
   models_dir = argc > 2 ? argv[2] : "models";
+  argument = argc > 3 ? argv[3] : "";
   try {
     body();
   } catch (const std::exception& e) {
