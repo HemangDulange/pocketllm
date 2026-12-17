@@ -1,0 +1,9 @@
+/build*/
+/models/
+/refdata-local/
+__pycache__/
+node_modules/
+*.bundle
+*.gguf
+*.safetensors
+/emsdk/
