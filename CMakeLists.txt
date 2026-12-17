@@ -55,6 +55,10 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
   set_source_files_properties(src/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mf16c")
 endif()
 
+if(WIN32)
+  target_link_libraries(pocketllm_core PUBLIC shell32)
+endif()
+
 add_executable(pocketllm src/main.cpp)
 target_link_libraries(pocketllm PRIVATE pocketllm_core)
 
@@ -101,9 +105,12 @@ pllm_test(prepare_models model)
 set_tests_properties(prepare_models PROPERTIES FIXTURES_SETUP converted)
 pllm_test(test_engine model)
 set_tests_properties(test_engine PROPERTIES FIXTURES_REQUIRED converted)
-# Sanitizers use a lot of memory themselves, so limits are only tested without them.
+# Sanitizers use a lot of memory themselves, so limits are only tested without them, and so is quality,
+# which is about numbers and not about code paths.
 if(NOT PLLM_SANITIZE)
   pllm_test(test_memory model 135M-q4 135M-q8 360M-q4 both-q4 360M-q8)
+  pllm_test(test_quality model)
+  set_tests_properties(test_quality PROPERTIES FIXTURES_REQUIRED converted)
   foreach(mode 135M-q4 135M-q8 360M-q4 both-q4 360M-q8)
     set_tests_properties(test_memory_${mode} PROPERTIES FIXTURES_REQUIRED converted)
   endforeach()

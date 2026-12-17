@@ -5,6 +5,12 @@
 
 #include "error.h"
 
+#ifdef _WIN32
+#define NOMINMAX
+#include <windows.h>
+#include <shellapi.h>
+#endif
+
 namespace pllm {
 namespace {
 
@@ -17,6 +23,26 @@ T parse(std::string_view name, const std::string& text) {
 }
 
 }  // namespace
+
+#ifdef _WIN32
+// Windows passes main() arguments in an old local encoding, so ask for the real ones.
+Args::Args(int, const char* const*) {
+  SetConsoleOutputCP(CP_UTF8);
+  SetConsoleCP(CP_UTF8);
+  int count = 0;
+  LPWSTR* wide = CommandLineToArgvW(GetCommandLineW(), &count);
+  if (!wide) throw Error("cannot read the command line");
+  for (int i = 1; i < count; ++i) {
+    std::string s(static_cast<std::size_t>(WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, nullptr, 0, nullptr, nullptr)), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide[i], -1, s.data(), static_cast<int>(s.size()), nullptr, nullptr);
+    s.pop_back();
+    items_.push_back(std::move(s));
+  }
+  LocalFree(wide);
+}
+#else
+Args::Args(int argc, const char* const* argv) : items_(argv + 1, argv + argc) {}
+#endif
 
 std::string Args::option(std::string_view name, std::string fallback) {
   const auto it = std::find(items_.begin(), items_.end(), name);

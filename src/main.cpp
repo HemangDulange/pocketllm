@@ -1,13 +1,14 @@
 // The pocketllm command line program.
-#include <chrono>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "args.h"
+#include "chat.h"
 #include "engine.h"
 #include "error.h"
 #include "mapped_file.h"
@@ -49,8 +50,70 @@ int bench_command(Args& args) {
   return 0;
 }
 
+struct MemoryOptions {
+  EngineOptions wanted;
+  std::size_t limit;
+
+  explicit MemoryOptions(Args& args) {
+    wanted.context = args.integer("--context", wanted.context);
+    const int max_ram = args.integer("--max-ram", 700);
+    if (max_ram < 1) throw Error("--max-ram needs a positive number of megabytes");
+    limit = static_cast<std::size_t>(max_ram) * kMegabyte;
+  }
+};
+
+// Prints the memory plan and shrinks the context if needed.
+EngineOptions plan_memory(const MemoryOptions& memory, std::span<const ModelFile* const> models) {
+  const auto& [wanted, limit] = memory;
+  const EngineOptions options = fit_to_memory(models, wanted, limit);
+  std::fputs(describe_memory(models, options, limit).c_str(), stderr);
+  if (options.context < wanted.context)
+    std::fprintf(stderr, "The context was reduced from %d to %d tokens.\n", wanted.context, options.context);
+  return options;
+}
+
+int chat_command(Args& args) {
+  ReplyOptions reply;
+  reply.sampling.temperature = static_cast<float>(args.number("--temperature", 0.7));
+  reply.sampling.top_k = args.integer("--top-k", 40);
+  reply.sampling.top_p = static_cast<float>(args.number("--top-p", 0.95));
+  reply.max_tokens = args.integer("--max-tokens", reply.max_tokens);
+  reply.sampling.check();
+  const int seed = args.integer("--seed", 1);
+  const std::string system = args.option("--system", std::string(Tokenizer::kDefaultSystem));
+  const MemoryOptions memory(args);
+  const std::string path = args.positional("model file");
+  args.done();
+  const ModelFile model(path);
+  const ModelFile* const models[] = {&model};
+  const EngineOptions options = plan_memory(memory, models);
+  const Tokenizer tokenizer = model.tokenizer();
+  Engine engine(model, options);
+  Chat chat(engine, tokenizer, static_cast<std::uint64_t>(seed));
+  std::vector<ChatMessage> messages{{"system", system}};
+  std::fputs("Type a message and press Enter. An empty line ends the chat.\n", stderr);
+  for (std::string line; std::fputs("> ", stderr), std::getline(std::cin, line) && !line.empty();) {
+    messages.push_back({"user", line});
+    std::string text;
+    const Reply r = chat.reply(messages, reply, [&](std::int32_t id) {
+      const std::string_view piece = tokenizer.token_bytes(id);
+      text += piece;
+      std::fwrite(piece.data(), 1, piece.size(), stdout);
+      std::fflush(stdout);
+      return true;
+    });
+    std::puts("");
+    if (r.dropped_messages > 0) std::fprintf(stderr, "(context full: the oldest %d messages were left out)\n", r.dropped_messages);
+    messages.push_back({"assistant", text});
+  }
+  std::fprintf(stderr, "peak memory: %s\n", megabytes(peak_memory()).c_str());
+  return 0;
+}
+
 constexpr const char* kUsage =
     "usage:\n"
+    "  pocketllm chat [--max-ram MB] [--context TOKENS] [--system TEXT] [--temperature T] [--top-k K] [--top-p P]\n"
+    "                 [--max-tokens N] [--seed N] MODEL.pllm\n"
     "  pocketllm convert [--format q4|q8|float] MODEL_FOLDER OUTPUT.pllm\n"
     "  pocketllm bench --perplexity TEXT_FILE [--tokens N] [--window N] MODEL.pllm\n";
 
@@ -62,8 +125,9 @@ int main(int argc, char** argv) {
       std::fputs(kUsage, stderr);
       return 2;
     }
-    const std::string command = argv[1];
-    Args args(argc - 2, argv + 2);
+    Args args(argc, argv);
+    const std::string command = args.positional("command");
+    if (command == "chat") return chat_command(args);
     if (command == "convert") return convert_command(args);
     if (command == "bench") return bench_command(args);
     throw Error("unknown command \"" + command + "\"");

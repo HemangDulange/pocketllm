@@ -55,14 +55,16 @@ inline bool throws(const std::function<void()>& f, std::string_view text = "") {
   return false;
 }
 
+inline std::filesystem::path utf8_path(const std::string& s) { return std::u8string(s.begin(), s.end()); }
+
 inline std::string read_file(const std::string& path) {
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in(utf8_path(path), std::ios::binary);
   if (!in) throw pllm::Error("cannot open " + path + " (run tools/download_models.sh for model files)");
   return {std::istreambuf_iterator<char>(in), {}};
 }
 
 inline void write_file(const std::string& path, std::string_view bytes) {
-  std::ofstream out(path, std::ios::binary | std::ios::trunc);
+  std::ofstream out(utf8_path(path), std::ios::binary | std::ios::trunc);
   out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
   if (!out) throw pllm::Error("cannot write " + path);
 }
@@ -80,7 +82,11 @@ struct TempDir {
   }
   TempDir(const TempDir&) = delete;
   TempDir& operator=(const TempDir&) = delete;
-  std::string file(const std::string& name) const { return (path / name).string(); }
+  // The full path as UTF-8, which is what the library expects on every system.
+  std::string file(const std::string& name) const {
+    const std::u8string s = (path / utf8_path(name)).u8string();
+    return {s.begin(), s.end()};
+  }
 };
 
 // Reads the little binary files written by the Python reference scripts.

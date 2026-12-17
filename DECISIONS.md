@@ -22,3 +22,17 @@ One line of reason each, newest phase last.
 - **`FloatModel` stays in the repository as a simple, readable oracle**: the fast engine is checked against it and it is the baseline for speed claims.
 - **Own random generator (splitmix64)**: the same seed gives the same text on every platform, which `std::` distributions do not guarantee.
 - **Sanitizer builds compare only prompts of up to 60 tokens, and ThreadSanitizer only the 135M model**: they run the same code 10 to 50 times slower; release builds always run all 52 prompts on both models.
+
+## Phase 3
+
+- **Weights are stored as tiles of 8 rows x 32 columns with one half-precision scale per row**: one AVX2 register then holds 4 columns of all 8 rows, so no slow sums across a register are needed.
+- **"MB" means 1,000,000 bytes everywhere**: the stricter reading of the memory limits.
+- **4-bit weights are chosen with calibration data (the idea of GPTQ), and key, value and token matrices stay at 8 bits**: plain rounding made perplexity 23% to 26% worse on the 135M model, and even with keys, values, outputs and layer 0 at 8 bits still 12%; calibration brings it to 8%. Choices were made on the validation split, results are reported on the test split.
+- **Calibration text is wikitext training text plus chats written by SmolLM2-360M (16k tokens, built into the program)**: never the test split, and no download needed for converting.
+- **Calibration uses the 8-bit model as a stand-in for the original**: it runs several times faster, needs less memory and its outputs differ by well under 1% in perplexity.
+- **The 4-bit files are the default and the ones that the memory limits apply to**: the 135M model at 8 bits fits 200 MB with 1,824 instead of 2,048 tokens; the 360M model at 8 bits needs 478.5 MB for 2,048 tokens, so it can not run in 400 MB (its weights alone take 385 MB) and is kept for comparison only.
+- **The plan reserves 12 MB for the program itself**: measured 7 MB; the rest is for threads and the web server.
+- **Kernels never use fused multiply-add and share one implementation for all instruction sets**: results are then the same bits on every CPU, which makes speculative decoding and the browser build exactly testable, at the price of a few percent of speed.
+- **AVX2 kernels arrived in this phase, not in phase 4**: calibration would take hours with the portable ones.
+- **When the context is full, old turns are dropped until half of it is free**: every drop means reading the rest again, so it should be rare.
+- **The Linux program is linked statically**: one file that runs anywhere, and 2.4 MB less memory.

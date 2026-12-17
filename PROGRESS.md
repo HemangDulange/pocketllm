@@ -2,7 +2,7 @@
 
 - [x] Phase 1: Loading and tokenizer
 - [x] Phase 2: Float model
-- [ ] Phase 3: Compression and memory
+- [x] Phase 3: Compression and memory
 - [ ] Phase 4: Speed
 - [ ] Phase 5: Smart decoding
 - [ ] Phase 6: App
@@ -29,6 +29,26 @@
 - `test_sampler`: temperature, top-k and top-p distributions equal those of transformers' own classes.
 - Baseline speed (`bench_float`, 1 thread, 2-core Intel Xeon 2.10 GHz cloud machine): 135M 52.7 prompt and 13.7 generated
   tokens/s; 360M 17.9 and 4.5 tokens/s.
+
+## Phase 3 evidence
+
+Measured on the 2-core Intel Xeon 2.10 GHz cloud machine, 1 thread. Perplexity: first 6,138 predictions of the
+wikitext-2 test split in windows of 1,024 tokens (`benchmarks/quality.txt`). Peak memory: whole process with a
+completely full context (`test_memory`).
+
+| Model | Format | File | Peak memory | Context | Perplexity | Against float |
+|---|---|---|---|---|---|---|
+| 135M | float | 269.9 MB | 307.2 MB | 1024 | 21.33 | |
+| 135M | 8-bit | 143.9 MB | 194.4 MB | 1824 | 21.45 | +0.6% |
+| 135M | 4-bit | 94.1 MB | 149.9 MB | 2048 | 22.97 | +7.7% |
+| 360M | float | 724.6 MB | 780.6 MB | 1024 | 16.34 | |
+| 360M | 8-bit | 385.5 MB | 478.5 MB | 2048 | 16.38 | +0.3% |
+| 360M | 4-bit | 238.0 MB | 331.0 MB | 2048 | 17.02 | +4.2% |
+
+- Both 4-bit models together: 477.0 MB (limit 650). Converting the 360M model to 4 bits: 174.8 MB (limit 300).
+- `test_engine`: no heap allocation while generating; batch sizes 1 to 64 give the same bits; long chats keep the system prompt.
+- `test_kernels`: portable and AVX2 kernels give the same bits for 200 random inputs.
+- The Windows build passes the same tests under wine, including the memory limits (153.2 MB and 334.4 MB).
 
 ## Notes for next session
 

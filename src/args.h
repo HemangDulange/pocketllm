@@ -8,7 +8,9 @@ namespace pllm {
 
 class Args {
  public:
-  Args(int argc, const char* const* argv) : items_(argv, argv + argc) {}
+  // Takes the arguments of main(), without the program name, as UTF-8.
+  Args(int argc, const char* const* argv);
+  explicit Args(std::vector<std::string> items) : items_(std::move(items)) {}
 
   // Each call removes what it finds. Throws Error on a missing or malformed value.
   std::string option(std::string_view name, std::string fallback);
