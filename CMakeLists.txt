@@ -16,18 +16,47 @@ add_compile_options(-Wall -Wextra -Werror -ffp-contract=off)
 if(PLLM_SANITIZE)
   add_compile_options(-fsanitize=${PLLM_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=${PLLM_SANITIZE})
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  add_link_options(-static)  # one file that runs anywhere, and 2 MB less memory than shared libraries
 endif()
 
+# pllm_embed(name file): compiles a file into the program; embedded.h declares the function `name`.
+function(pllm_embed name file)
+  add_custom_command(OUTPUT ${CMAKE_BINARY_DIR}/embed_${name}.cpp
+    COMMAND ${CMAKE_COMMAND} -DINPUT=${CMAKE_SOURCE_DIR}/${file} -DOUTPUT=${CMAKE_BINARY_DIR}/embed_${name}.cpp -DNAME=${name}
+            -P ${CMAKE_SOURCE_DIR}/cmake/embed.cmake
+    DEPENDS ${CMAKE_SOURCE_DIR}/${file} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
+endfunction()
+pllm_embed(calibration_text data/calibration.txt)
+
 add_library(pocketllm_core STATIC
+  ${CMAKE_BINARY_DIR}/embed_calibration_text.cpp
+  src/args.cpp
+  src/calibrate.cpp
+  src/chat.cpp
+  src/engine.cpp
   src/float_model.cpp
   src/json.cpp
+  src/kernels_avx2.cpp
+  src/kernels_portable.cpp
   src/mapped_file.cpp
+  src/memory.cpp
   src/model_config.cpp
+  src/model_file.cpp
+  src/perplexity.cpp
+  src/quant.cpp
   src/safetensors.cpp
   src/sampler.cpp
   src/tokenizer.cpp
 )
 target_include_directories(pocketllm_core PUBLIC src)
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
+  # Only this file may use AVX2; the program checks the CPU before calling into it.
+  set_source_files_properties(src/kernels_avx2.cpp PROPERTIES COMPILE_OPTIONS "-mavx2;-mf16c")
+endif()
+
+add_executable(pocketllm src/main.cpp)
+target_link_libraries(pocketllm PRIVATE pocketllm_core)
 
 enable_testing()
 set(PLLM_DATA "${CMAKE_SOURCE_DIR}/tests/data")
@@ -60,10 +89,25 @@ endfunction()
 
 pllm_test(test_json unit)
 pllm_test(test_safetensors unit)
+pllm_test(test_kernels unit)
 pllm_test(test_sampler unit)
 pllm_test(test_tokenizer model)
 pllm_test(test_real_files model)
+pllm_test(test_model_file model)
 pllm_test(test_float_model model 135M 360M)
+
+# Converts the downloaded models to models/*.pllm if needed. Takes minutes the first time.
+pllm_test(prepare_models model)
+set_tests_properties(prepare_models PROPERTIES FIXTURES_SETUP converted)
+pllm_test(test_engine model)
+set_tests_properties(test_engine PROPERTIES FIXTURES_REQUIRED converted)
+# Sanitizers use a lot of memory themselves, so limits are only tested without them.
+if(NOT PLLM_SANITIZE)
+  pllm_test(test_memory model 135M-q4 135M-q8 360M-q4 both-q4 360M-q8)
+  foreach(mode 135M-q4 135M-q8 360M-q4 both-q4 360M-q8)
+    set_tests_properties(test_memory_${mode} PROPERTIES FIXTURES_REQUIRED converted)
+  endforeach()
+endif()
 
 add_executable(bench_float tests/bench_float.cpp)
 target_link_libraries(bench_float PRIVATE pocketllm_core)

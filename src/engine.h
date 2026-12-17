@@ -1,0 +1,102 @@
+#pragma once
+// Runs a model: tokens in, logits out. All working memory is reserved once, in the constructor;
+// forward() itself never allocates.
+#include <cstdint>
+#include <functional>
+#include <span>
+#include <string>
+#include <vector>
+
+#include "kernels.h"
+#include "memory.h"
+#include "model_file.h"
+
+namespace pllm {
+
+struct EngineOptions {
+  int context = 2048;  // how many tokens the model can look back on
+  int batch = 32;      // how many prompt tokens are processed together
+  int logit_rows = 1;  // largest number of rows for Logits::All
+};
+
+enum class Logits { None, Last, All };
+
+struct MemoryPlan {
+  std::size_t weights = 0;  // the mapped model file
+  std::size_t cache = 0;    // keys and values of the whole context
+  std::size_t work = 0;     // everything else the engine needs
+  std::size_t total() const { return weights + cache + work; }
+};
+
+// Memory of the program itself: code, system libraries, tokenizer tables and small buffers.
+// The memory tests check that real use stays below plan + this allowance.
+inline constexpr std::size_t kProgramMemory = 12 * kMegabyte;
+inline constexpr int kMinContext = 256;
+
+class Engine {
+ public:
+  Engine(const ModelFile& model, const EngineOptions& options, const Kernels& kernels = best_kernels());
+
+  static MemoryPlan plan(const ModelFile& model, const EngineOptions& options);
+
+  // Appends tokens to the context. Returns no logits, those after the last token, or those after
+  // every token (row after row). The result stays valid until the next call.
+  std::span<const float> forward(std::span<const std::int32_t> tokens, Logits want);
+
+  int position() const { return position_; }
+  int context() const { return options_.context; }
+  // Forgets everything after the first n tokens.
+  void truncate(int n);
+  const ModelFile& model() const { return model_; }
+
+  // Runs a single layer on the hidden states of up to `batch` tokens, in place, as if they started
+  // at `position`. `capture` sees the input of every matrix product. Used by the converter.
+  using Capture = std::function<void(const Matrix&, const float* x, int count)>;
+  void run_layer(int layer, std::span<float> states, int position, const Capture& capture);
+
+ private:
+  // Views into the arena. Sizes are for a full batch.
+  struct Buffers {
+    std::span<std::uint16_t> keys, values;       // [layer][kv head][position][head dim]
+    std::span<float> cos, sin;                   // [position][head dim / 2]
+    std::span<float> x, normed, mixed;           // [token][hidden]
+    std::span<float> q;                          // [token][hidden]
+    std::span<float> k, v;                       // [token][kv dim]
+    std::span<float> gate, up;                   // [token][intermediate]
+    std::span<std::int8_t> quantized;            // [token][intermediate or hidden]
+    std::span<float> scales;                     // [token][blocks]
+    std::span<std::int32_t> sums;                // [token][blocks]
+    std::span<float> scores;                     // [queries per kv head][context]
+    std::span<float> logits;                     // [row][vocabulary]
+  };
+  static Buffers allocate(Arena& arena, const ModelConfig& c, const EngineOptions& o, std::size_t* cache_bytes = nullptr);
+
+  // A batch of vectors that is about to be multiplied with one or more matrices.
+  struct Input {
+    const float* x;
+    int count, cols;
+  };
+  Input prepare(const Matrix& m, const float* x, int count);
+  void multiply(const Matrix& m, const Input& in, float* out);
+
+  void run_batch(std::span<const std::int32_t> tokens);
+  void attention(const LayerWeights& w, int layer, int n);
+  void feed_forward(const LayerWeights& w, int n);
+
+  const ModelFile& model_;
+  const ModelConfig config_;
+  const EngineOptions options_;
+  const Kernels& kernels_;
+  Arena arena_;
+  Buffers b_;
+  int position_ = 0;
+  const Capture* capture_ = nullptr;
+};
+
+// Lowers options.context until `models` and the program fit into max_ram together. Throws Error if
+// not even a context of kMinContext tokens fits.
+EngineOptions fit_to_memory(std::span<const ModelFile* const> models, EngineOptions options, std::size_t max_ram);
+// A short table for the user.
+std::string describe_memory(std::span<const ModelFile* const> models, const EngineOptions& options, std::size_t max_ram);
+
+}  // namespace pllm

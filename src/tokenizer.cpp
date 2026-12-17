@@ -1,6 +1,7 @@
 #include "tokenizer.h"
 
 #include <algorithm>
+#include <cstring>
 #include <iterator>
 #include <queue>
 #include <unordered_map>
@@ -130,6 +131,50 @@ Tokenizer Tokenizer::from_hf_json(const std::string& path) {
   }
 }
 
+// Layout: u32 counts (tokens, pool bytes, merges, specials), then the four arrays.
+std::vector<std::uint8_t> Tokenizer::to_bytes() const {
+  std::vector<std::uint8_t> out;
+  auto put = [&](const void* p, std::size_t n) {
+    const auto* b = static_cast<const std::uint8_t*>(p);
+    out.insert(out.end(), b, b + n);
+  };
+  const std::uint32_t counts[4] = {static_cast<std::uint32_t>(vocab_size()), static_cast<std::uint32_t>(pool_.size()),
+                                   static_cast<std::uint32_t>(merges_.size()), static_cast<std::uint32_t>(specials_.size())};
+  put(counts, sizeof counts);
+  put(token_start_.data(), token_start_.size() * sizeof token_start_[0]);
+  put(pool_.data(), pool_.size());
+  put(merges_.data(), merges_.size() * sizeof merges_[0]);
+  put(specials_.data(), specials_.size() * sizeof specials_[0]);
+  return out;
+}
+
+Tokenizer Tokenizer::from_bytes(std::span<const std::uint8_t> bytes) {
+  std::size_t pos = 0;
+  auto get = [&](void* p, std::size_t n) {
+    require(n <= bytes.size() - pos, "tokenizer data is cut off");
+    if (n) std::memcpy(p, bytes.data() + pos, n);
+    pos += n;
+  };
+  std::uint32_t counts[4];
+  get(counts, sizeof counts);
+  require(counts[0] > 0 && counts[0] <= 65536 && counts[1] <= bytes.size() && counts[2] <= 65536 && counts[3] <= 65536, "tokenizer data is damaged");
+  Tokenizer t;
+  t.token_start_.resize(counts[0] + 1);
+  get(t.token_start_.data(), t.token_start_.size() * sizeof(std::uint32_t));
+  t.pool_.resize(counts[1]);
+  get(t.pool_.data(), t.pool_.size());
+  t.merges_.resize(counts[2]);
+  get(t.merges_.data(), t.merges_.size() * sizeof(Merge));
+  t.specials_.resize(counts[3]);
+  get(t.specials_.data(), t.specials_.size() * sizeof(Id));
+  require(t.token_start_.front() == 0 && t.token_start_.back() == counts[1] && std::is_sorted(t.token_start_.begin(), t.token_start_.end()),
+          "tokenizer data is damaged");
+  for (const Merge& m : t.merges_) require(m.left < counts[0] && m.right < counts[0] && m.result < counts[0], "tokenizer data is damaged");
+  for (const Id id : t.specials_) require(id >= 0 && id < t.vocab_size(), "tokenizer data is damaged");
+  t.build();
+  return t;
+}
+
 void Tokenizer::build() {
   is_special_.assign(static_cast<std::size_t>(vocab_size()), false);
   for (const Id id : specials_) is_special_[static_cast<std::size_t>(id)] = true;
@@ -139,7 +184,7 @@ void Tokenizer::build() {
     if (b.size() == 1 && !is_special(id)) byte_ids_[static_cast<std::uint8_t>(b[0])] = id;
   }
   std::size_t capacity = 16;
-  while (capacity < merges_.size() * 2) capacity *= 2;
+  while (capacity * 3 / 4 < merges_.size()) capacity *= 2;
   slots_.assign(capacity, Slot{});
   for (std::size_t rank = 0; rank < merges_.size(); ++rank) {
     const Merge& m = merges_[rank];

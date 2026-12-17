@@ -5,6 +5,7 @@
 // the best-ranked neighbouring pair until no known pair is left -> token ids.
 #include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,6 +24,10 @@ class Tokenizer {
   // Reads a Hugging Face tokenizer.json. Throws Error if the file is damaged or if it uses a
   // feature (normalizer, other pre-tokenizer, ...) that this class would not reproduce exactly.
   static Tokenizer from_hf_json(const std::string& path);
+
+  // The compact form stored inside our model files. from_bytes checks everything it reads.
+  std::vector<std::uint8_t> to_bytes() const;
+  static Tokenizer from_bytes(std::span<const std::uint8_t> bytes);
 
   // With parse_special, text such as "<|im_end|>" becomes its control token, as in Hugging Face.
   // Without it, such text is encoded as ordinary characters.

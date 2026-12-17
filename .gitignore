@@ -1,5 +1,5 @@
 /build*/
-/models/
+/models
 /refdata-local/
 __pycache__/
 node_modules/

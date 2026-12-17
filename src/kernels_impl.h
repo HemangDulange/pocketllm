@@ -1,0 +1,172 @@
+#pragma once
+// The kernels, written once for any type V that offers 8-lane operations. Included by one .cpp file
+// per instruction set. See PortableLanes in kernels_portable.cpp for what V must provide.
+//
+// Vector lengths are multiples of 8 (the model loader checks this), except for bf16 matrices.
+#include <cstring>
+
+#include "kernels.h"
+
+namespace pllm {
+namespace {
+
+template <class V>
+struct KernelSet {
+  using F = typename V::F;
+
+  static float dot(const float* a, const float* b, int n) {
+    F acc = V::zero();
+    for (int i = 0; i < n; i += 8) acc = V::add(acc, V::mul(V::load(a + i), V::load(b + i)));
+    return V::sum(acc);
+  }
+
+  // e^x for x <= 88, with a relative error below 2e-7: x = n ln2 + r, then 2^n times a polynomial in r.
+  static F exp(F x) {
+    x = V::max(x, V::set1(-87.0f));
+    const F n = V::round(V::mul(x, V::set1(1.44269504088896341f)));
+    F r = V::sub(x, V::mul(n, V::set1(0.693145751953125f)));
+    r = V::sub(r, V::mul(n, V::set1(1.42860682030941723e-6f)));
+    constexpr float c[7] = {1.3888889e-3f, 8.3333333e-3f, 4.1666667e-2f, 1.6666667e-1f, 0.5f, 1.0f, 1.0f};
+    F p = V::set1(1.9841270e-4f);
+    for (int i = 0; i < 7; ++i) p = V::add(V::mul(p, r), V::set1(c[i]));
+    return V::scale_by_power_of_two(p, n);
+  }
+
+  static void quantize(const float* x, int cols, std::int8_t* q, float* scale, std::int32_t* sum) {
+    for (int c = 0; c < cols; c += kTileCols) {
+      F largest = V::zero();
+      for (int i = 0; i < kTileCols; i += 8) largest = V::max(largest, V::abs(V::load(x + c + i)));
+      const float m = V::largest(largest);
+      scale[c / kTileCols] = m / 127.0f;
+      sum[c / kTileCols] = V::quantize_block(x + c, m > 0 ? 127.0f / m : 0.0f, q + c);
+    }
+  }
+
+  template <std::size_t kTile, F (*kProduct)(const std::uint8_t*, const std::int8_t*, std::int32_t)>
+  static void multiply_tiles(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector& x, float* out) {
+    const int blocks = cols / kTileCols;
+    for (int r = 0; r < tile_rows; ++r) {
+      F acc = V::zero();
+      for (int b = 0; b < blocks; ++b, tiles += kTile) {
+        const F weight_scale = V::load_f16(tiles);
+        const F product = kProduct(tiles + 16, x.q + b * kTileCols, x.sum[b]);
+        acc = V::add(acc, V::mul(V::mul(product, weight_scale), V::set1(x.scale[b])));
+      }
+      V::store(out + r * kTileRows, acc);
+    }
+  }
+
+  static void multiply_bf16(const std::uint8_t* rows, int row_count, int cols, const float* x, float* out) {
+    for (int r = 0; r < row_count; ++r, rows += 2 * cols) {
+      F acc = V::zero();
+      for (int i = 0; i < cols; i += 8) acc = V::add(acc, V::mul(V::load_bf16(rows + 2 * i), V::load(x + i)));
+      out[r] = V::sum(acc);
+    }
+  }
+
+  static void rms_norm(const float* x, const float* weight, float eps, int n, float* out) {
+    const float mean = dot(x, x, n) / static_cast<float>(n);
+    const F scale = V::set1(1.0f / V::sqrt1(mean + eps));
+    for (int i = 0; i < n; i += 8) V::store(out + i, V::mul(V::mul(V::load(x + i), scale), V::load(weight + i)));
+  }
+
+  static void add_scaled(float* x, float a, const float* y, int n) {
+    for (int i = 0; i < n; i += 8) V::store(x + i, V::add(V::load(x + i), V::mul(V::set1(a), V::load(y + i))));
+  }
+
+  static void add_gram(float* h, int h_stride, const float* x, int x_stride, int count, int n, float sign) {
+    constexpr int kColumns = 256;  // a strip of x this wide stays in the second-level cache
+    for (int j0 = 0; j0 < n; j0 += kColumns)
+      for (int i = j0; i < n; ++i) {
+        float* row = h + static_cast<std::ptrdiff_t>(i) * h_stride;
+        const int end = i < j0 + kColumns ? i + 1 : j0 + kColumns;
+        for (int t = 0; t < count; t += 8) {
+          const float* rows[8];
+          F factor[8];
+          for (int k = 0; k < 8; ++k) {
+            rows[k] = x + static_cast<std::ptrdiff_t>(t + k) * x_stride;
+            factor[k] = V::set1(sign * rows[k][i]);
+          }
+          for (int j = j0; j < end; j += 8) {
+            F acc = V::load(row + j);
+            for (int k = 0; k < 8; ++k) acc = V::add(acc, V::mul(factor[k], V::load(rows[k] + j)));
+            V::store(row + j, acc);
+          }
+        }
+      }
+  }
+
+  static void add(float* x, const float* y, int n) {
+    for (int i = 0; i < n; i += 8) V::store(x + i, V::add(V::load(x + i), V::load(y + i)));
+  }
+
+  static void silu_multiply(const float* gate, float* up, int n) {
+    const F one = V::set1(1.0f);
+    for (int i = 0; i < n; i += 8) {
+      const F g = V::load(gate + i);
+      // Clamping keeps e^-g finite; beyond 80 the sigmoid is 0 or 1 to within float precision.
+      const F e = exp(V::sub(V::zero(), V::max(g, V::set1(-80.0f))));
+      V::store(up + i, V::mul(V::load(up + i), V::div(g, V::add(one, e))));
+    }
+  }
+
+  static void rotate(float* x, const float* cos, const float* sin, int half) {
+    for (int i = 0; i < half; i += 8) {
+      const F a = V::load(x + i), b = V::load(x + half + i), c = V::load(cos + i), s = V::load(sin + i);
+      V::store(x + i, V::sub(V::mul(a, c), V::mul(b, s)));
+      V::store(x + half + i, V::add(V::mul(a, s), V::mul(b, c)));
+    }
+  }
+
+  static void to_half(const float* x, std::uint16_t* out, int n) {
+    for (int i = 0; i < n; i += 8) V::store_f16(out + i, V::load(x + i));
+  }
+
+  static void attend(const AttentionJob& job) {
+    const int n = job.positions, d = job.dim;
+    const int padded = (n + 7) / 8 * 8;
+    const float scale = 1.0f / V::sqrt1(static_cast<float>(d));
+    // 1. Score every position against every query.
+    for (int p = 0; p < n; ++p) {
+      const std::uint16_t* key = job.keys + static_cast<std::ptrdiff_t>(p) * d;
+      for (int s = 0; s < job.queries; ++s) {
+        const float* q = job.q + s * d;
+        F acc = V::zero();
+        for (int i = 0; i < d; i += 8) acc = V::add(acc, V::mul(V::load_f16(key + i), V::load(q + i)));
+        job.scores[s * padded + p] = V::sum(acc) * scale;
+      }
+    }
+    // 2. Softmax, so that the scores of each query add up to 1.
+    for (int s = 0; s < job.queries; ++s) {
+      float* w = job.scores + s * padded;
+      for (int p = n; p < padded; ++p) w[p] = w[0];
+      F largest = V::load(w);
+      for (int p = 8; p < padded; p += 8) largest = V::max(largest, V::load(w + p));
+      const F top = V::set1(V::largest(largest));
+      for (int p = 0; p < padded; p += 8) V::store(w + p, exp(V::sub(V::load(w + p), top)));
+      for (int p = n; p < padded; ++p) w[p] = 0.0f;
+      F total = V::zero();
+      for (int p = 0; p < padded; p += 8) total = V::add(total, V::load(w + p));
+      const F inverse = V::set1(1.0f / V::sum(total));
+      for (int p = 0; p < padded; p += 8) V::store(w + p, V::mul(V::load(w + p), inverse));
+    }
+    // 3. Mix the values in these proportions.
+    std::memset(job.out, 0, sizeof(float) * static_cast<std::size_t>(job.queries) * static_cast<std::size_t>(d));
+    for (int p = 0; p < n; ++p) {
+      const std::uint16_t* value = job.values + static_cast<std::ptrdiff_t>(p) * d;
+      for (int s = 0; s < job.queries; ++s) {
+        const F w = V::set1(job.scores[s * padded + p]);
+        float* out = job.out + s * d;
+        for (int i = 0; i < d; i += 8) V::store(out + i, V::add(V::load(out + i), V::mul(w, V::load_f16(value + i))));
+      }
+    }
+  }
+
+  static constexpr Kernels table(const char* name) {
+    return {name,     quantize, multiply_tiles<kQ4Tile, V::q4_product>, multiply_tiles<kQ8Tile, V::q8_product>, multiply_bf16,
+            rms_norm, add,      silu_multiply, rotate, to_half, attend, dot, add_scaled, add_gram};
+  }
+};
+
+}  // namespace
+}  // namespace pllm
