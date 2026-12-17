@@ -47,6 +47,7 @@ add_library(pocketllm_core STATIC
   src/quant.cpp
   src/safetensors.cpp
   src/sampler.cpp
+  src/speed.cpp
   src/tokenizer.cpp
 )
 target_include_directories(pocketllm_core PUBLIC src)

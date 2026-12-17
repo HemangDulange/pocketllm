@@ -1,0 +1,16 @@
+# Speed after each change of phase 4. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+== start of phase 4: one thread, one token at a time through each matrix
+135M-q4: prompt 367.4 tokens/s, generation 81.8 tokens/s, first token after 0.348 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 102.3 MB
+135M-q4: prompt 200.6 tokens/s, generation 50.0 tokens/s, first token after 7.658 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 134.1 MB
+360M-q4: prompt 137.3 tokens/s, generation 30.4 tokens/s, first token after 0.933 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 250.3 MB
+360M-q4: prompt 85.2 tokens/s, generation 22.1 tokens/s, first token after 18.032 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 306.6 MB
+== attention expands half-precision numbers once for all queries of a group
+135M-q4: prompt 401.7 tokens/s, generation 86.0 tokens/s, first token after 0.319 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 102.5 MB
+135M-q4: prompt 208.4 tokens/s, generation 50.5 tokens/s, first token after 7.370 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 134.2 MB
+360M-q4: prompt 128.0 tokens/s, generation 30.0 tokens/s, first token after 1.000 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 250.4 MB
+360M-q4: prompt 87.0 tokens/s, generation 22.4 tokens/s, first token after 17.647 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 306.8 MB
+== attention goes head by head instead of token by token
+135M-q4: prompt 368.5 tokens/s, generation 78.5 tokens/s, first token after 0.347 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 102.5 MB
+135M-q4: prompt 210.6 tokens/s, generation 49.4 tokens/s, first token after 7.292 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 134.2 MB
+360M-q4: prompt 132.4 tokens/s, generation 30.6 tokens/s, first token after 0.967 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 250.4 MB
+360M-q4: prompt 91.4 tokens/s, generation 22.1 tokens/s, first token after 16.806 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 306.8 MB

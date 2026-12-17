@@ -102,8 +102,8 @@ WeightType type_of(const Wanted& w, ModelFormat f) {
 
 void check_engine_sizes(const ModelConfig& c) {
   c.check();
-  if (c.hidden % kTileCols || c.intermediate % kTileCols || c.kv_dim() % kTileRows || c.vocab % kTileRows || c.head_dim() % 16)
-    throw Error("model sizes do not fit this engine (hidden sizes must be multiples of 32, head size a multiple of 16)");
+  if (c.hidden % kTileCols || c.intermediate % kTileCols || c.kv_dim() % kTileRows || c.vocab % kTileRows || c.head_dim() % 16 || c.head_dim() > kMaxHeadDim)
+    throw Error("model sizes do not fit this engine (hidden sizes must be multiples of 32, head size a multiple of 16 up to 256)");
 }
 
 std::uint64_t align_up(std::uint64_t v) { return (v + kAlign - 1) / kAlign * kAlign; }

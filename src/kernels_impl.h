@@ -122,18 +122,36 @@ struct KernelSet {
     for (int i = 0; i < n; i += 8) V::store_f16(out + i, V::load(x + i));
   }
 
+  // Positions are handled in groups of 4: their half-precision numbers are expanded once into a small
+  // buffer and then used by all queries.
+  static constexpr int kGroup = 4;
+  static int expand(const std::uint16_t* rows, int first, int n, int d, float* buffer) {
+    const int count = n - first < kGroup ? n - first : kGroup;
+    const std::uint16_t* from = rows + static_cast<std::ptrdiff_t>(first) * d;
+    for (int i = 0; i < count * d; i += 8) V::store(buffer + i, V::load_f16(from + i));
+    return count;
+  }
+
   static void attend(const AttentionJob& job) {
     const int n = job.positions, d = job.dim;
     const int padded = (n + 7) / 8 * 8;
     const float scale = 1.0f / V::sqrt1(static_cast<float>(d));
-    // 1. Score every position against every query.
-    for (int p = 0; p < n; ++p) {
-      const std::uint16_t* key = job.keys + static_cast<std::ptrdiff_t>(p) * d;
+    alignas(32) float buffer[kGroup * kMaxHeadDim];
+    // 1. Score every position against every query. Two partial sums keep the CPU busy while it
+    // waits for earlier additions.
+    for (int p = 0; p < n; p += kGroup) {
+      const int count = expand(job.keys, p, n, d, buffer);
       for (int s = 0; s < job.queries; ++s) {
         const float* q = job.q + s * d;
-        F acc = V::zero();
-        for (int i = 0; i < d; i += 8) acc = V::add(acc, V::mul(V::load_f16(key + i), V::load(q + i)));
-        job.scores[s * padded + p] = V::sum(acc) * scale;
+        for (int g = 0; g < count; ++g) {
+          const float* key = buffer + g * d;
+          F a = V::zero(), b = V::zero();
+          for (int i = 0; i < d; i += 16) {
+            a = V::add(a, V::mul(V::load(key + i), V::load(q + i)));
+            b = V::add(b, V::mul(V::load(key + i + 8), V::load(q + i + 8)));
+          }
+          job.scores[s * padded + p + g] = V::sum(V::add(a, b)) * scale;
+        }
       }
     }
     // 2. Softmax, so that the scores of each query add up to 1.
@@ -152,12 +170,17 @@ struct KernelSet {
     }
     // 3. Mix the values in these proportions.
     std::memset(job.out, 0, sizeof(float) * static_cast<std::size_t>(job.queries) * static_cast<std::size_t>(d));
-    for (int p = 0; p < n; ++p) {
-      const std::uint16_t* value = job.values + static_cast<std::ptrdiff_t>(p) * d;
+    for (int p = 0; p < n; p += kGroup) {
+      const int count = expand(job.values, p, n, d, buffer);
       for (int s = 0; s < job.queries; ++s) {
-        const F w = V::set1(job.scores[s * padded + p]);
+        F w[kGroup];
+        for (int g = 0; g < count; ++g) w[g] = V::set1(job.scores[s * padded + p + g]);
         float* out = job.out + s * d;
-        for (int i = 0; i < d; i += 8) V::store(out + i, V::add(V::load(out + i), V::mul(w, V::load_f16(value + i))));
+        for (int i = 0; i < d; i += 8) {
+          F acc = V::load(out + i);
+          for (int g = 0; g < count; ++g) acc = V::add(acc, V::mul(w[g], V::load(buffer + g * d + i)));
+          V::store(out + i, acc);
+        }
       }
     }
   }

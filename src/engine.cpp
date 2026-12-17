@@ -1,6 +1,7 @@
 #include "engine.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 
@@ -16,6 +17,24 @@ void check_options(const ModelConfig& c, const EngineOptions& o) {
   if (o.batch < 1 || o.batch > 1024) throw Error("batch must be between 1 and 1024");
   if (o.logit_rows < 1 || o.logit_rows > 1024) throw Error("logit_rows must be between 1 and 1024");
 }
+
+// Adds the time until the end of the scope to one field of the profile, if there is one.
+class Timer {
+ public:
+  Timer(Profile* p, double Profile::* field) : p_(p), field_(field) {
+    if (p_) start_ = std::chrono::steady_clock::now();
+  }
+  ~Timer() {
+    if (p_) p_->*field_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
+  }
+  Timer(const Timer&) = delete;
+  Timer& operator=(const Timer&) = delete;
+
+ private:
+  Profile* p_;
+  double Profile::* field_;
+  std::chrono::steady_clock::time_point start_;
+};
 
 }  // namespace
 
@@ -114,34 +133,48 @@ void Engine::multiply(const Matrix& m, const Input& in, float* out) {
 
 void Engine::attention(const LayerWeights& w, int layer, int n) {
   const std::size_t h = z(config_.hidden), kv = z(config_.kv_dim()), d = z(config_.head_dim()), context = z(options_.context);
-  for (std::size_t t = 0; t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], w.attn_norm, config_.norm_eps, config_.hidden, &b_.normed[t * h]);
-  const Input in = prepare(w.q, b_.normed.data(), n);
-  multiply(w.q, in, b_.q.data());
-  multiply(w.k, in, b_.k.data());
-  multiply(w.v, in, b_.v.data());
+  {
+    const Timer timer(profile, &Profile::norm);
+    for (std::size_t t = 0; t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], w.attn_norm, config_.norm_eps, config_.hidden, &b_.normed[t * h]);
+  }
+  {
+    const Timer timer(profile, &Profile::attention_matrices);
+    const Input in = prepare(w.q, b_.normed.data(), n);
+    multiply(w.q, in, b_.q.data());
+    multiply(w.k, in, b_.k.data());
+    multiply(w.v, in, b_.v.data());
+  }
 
   const std::size_t layer_start = z(layer) * kv * context;
   const int half = config_.head_dim() / 2;
-  for (std::size_t t = 0; t < z(n); ++t) {
-    const std::size_t pos = z(position_) + t;
-    const float* cos = &b_.cos[pos * z(half)];
-    const float* sin = &b_.sin[pos * z(half)];
-    for (std::size_t i = 0; i < z(config_.heads); ++i) kernels_.rotate(&b_.q[t * h + i * d], cos, sin, half);
-    for (std::size_t i = 0; i < z(config_.kv_heads); ++i) {
-      kernels_.rotate(&b_.k[t * kv + i * d], cos, sin, half);
-      const std::size_t cell = layer_start + (i * context + pos) * d;
-      kernels_.to_half(&b_.k[t * kv + i * d], &b_.keys[cell], config_.head_dim());
-      kernels_.to_half(&b_.v[t * kv + i * d], &b_.values[cell], config_.head_dim());
+  {
+    const Timer timer(profile, &Profile::cache);
+    for (std::size_t t = 0; t < z(n); ++t) {
+      const std::size_t pos = z(position_) + t;
+      const float* cos = &b_.cos[pos * z(half)];
+      const float* sin = &b_.sin[pos * z(half)];
+      for (std::size_t i = 0; i < z(config_.heads); ++i) kernels_.rotate(&b_.q[t * h + i * d], cos, sin, half);
+      for (std::size_t i = 0; i < z(config_.kv_heads); ++i) {
+        kernels_.rotate(&b_.k[t * kv + i * d], cos, sin, half);
+        const std::size_t cell = layer_start + (i * context + pos) * d;
+        kernels_.to_half(&b_.k[t * kv + i * d], &b_.keys[cell], config_.head_dim());
+        kernels_.to_half(&b_.v[t * kv + i * d], &b_.values[cell], config_.head_dim());
+      }
     }
   }
 
   const int share = config_.heads / config_.kv_heads;
-  for (std::size_t t = 0; t < z(n); ++t)
-    for (std::size_t i = 0; i < z(config_.kv_heads); ++i) {
-      const std::size_t history = layer_start + i * context * d, group = t * h + i * z(share) * d;
-      kernels_.attend({&b_.keys[history], &b_.values[history], position_ + static_cast<int>(t) + 1, config_.head_dim(), share, &b_.q[group], &b_.mixed[group], b_.scores.data()});
-    }
+  {
+    const Timer timer(profile, &Profile::attend);
+    // One head for all tokens, then the next head: the history of a head then stays in the cache.
+    for (std::size_t i = 0; i < z(config_.kv_heads); ++i)
+      for (std::size_t t = 0; t < z(n); ++t) {
+        const std::size_t history = layer_start + i * context * d, group = t * h + i * z(share) * d;
+        kernels_.attend({&b_.keys[history], &b_.values[history], position_ + static_cast<int>(t) + 1, config_.head_dim(), share, &b_.q[group], &b_.mixed[group], b_.scores.data()});
+      }
+  }
 
+  const Timer timer(profile, &Profile::attention_matrices);
   const Input mixed = prepare(w.o, b_.mixed.data(), n);
   multiply(w.o, mixed, b_.normed.data());
   kernels_.add(b_.x.data(), b_.normed.data(), n * config_.hidden);
@@ -149,11 +182,21 @@ void Engine::attention(const LayerWeights& w, int layer, int n) {
 
 void Engine::feed_forward(const LayerWeights& w, int n) {
   const std::size_t h = z(config_.hidden);
-  for (std::size_t t = 0; t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], w.ffn_norm, config_.norm_eps, config_.hidden, &b_.normed[t * h]);
-  const Input in = prepare(w.gate, b_.normed.data(), n);
-  multiply(w.gate, in, b_.gate.data());
-  multiply(w.up, in, b_.up.data());
-  kernels_.silu_multiply(b_.gate.data(), b_.up.data(), n * config_.intermediate);
+  {
+    const Timer timer(profile, &Profile::norm);
+    for (std::size_t t = 0; t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], w.ffn_norm, config_.norm_eps, config_.hidden, &b_.normed[t * h]);
+  }
+  {
+    const Timer timer(profile, &Profile::ffn_matrices);
+    const Input in = prepare(w.gate, b_.normed.data(), n);
+    multiply(w.gate, in, b_.gate.data());
+    multiply(w.up, in, b_.up.data());
+  }
+  {
+    const Timer timer(profile, &Profile::activation);
+    kernels_.silu_multiply(b_.gate.data(), b_.up.data(), n * config_.intermediate);
+  }
+  const Timer timer(profile, &Profile::ffn_matrices);
   const Input up = prepare(w.down, b_.up.data(), n);
   multiply(w.down, up, b_.normed.data());
   kernels_.add(b_.x.data(), b_.normed.data(), n * config_.hidden);
@@ -162,7 +205,10 @@ void Engine::feed_forward(const LayerWeights& w, int n) {
 void Engine::run_batch(std::span<const std::int32_t> tokens) {
   const int n = static_cast<int>(tokens.size());
   const Matrix& e = model_.embedding();
-  for (std::size_t t = 0; t < tokens.size(); ++t) read_row(e.type, e.data, e.cols, tokens[t], &b_.x[t * z(config_.hidden)]);
+  {
+    const Timer timer(profile, &Profile::embed);
+    for (std::size_t t = 0; t < tokens.size(); ++t) read_row(e.type, e.data, e.cols, tokens[t], &b_.x[t * z(config_.hidden)]);
+  }
   for (int i = 0; i < config_.layers; ++i) {
     const LayerWeights& w = model_.layers()[z(i)];
     attention(w, i, n);
@@ -185,6 +231,7 @@ std::span<const float> Engine::forward(std::span<const std::int32_t> tokens, Log
     run_batch(tokens.subspan(start, n));
     const bool last = start + n == tokens.size();
     if (want == Logits::None || (want == Logits::Last && !last)) continue;
+    const Timer timer(profile, &Profile::logits);
     const std::size_t first = want == Logits::All ? 0 : n - 1;
     for (std::size_t t = first; t < n; ++t) kernels_.rms_norm(&b_.x[t * h], model_.final_norm(), config_.norm_eps, config_.hidden, &b_.normed[(t - first) * h]);
     const Input in = prepare(model_.embedding(), b_.normed.data(), static_cast<int>(n - first));

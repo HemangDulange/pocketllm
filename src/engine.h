@@ -21,6 +21,11 @@ struct EngineOptions {
 
 enum class Logits { None, Last, All };
 
+// Where the time goes, in seconds. Filled in when Engine::profile is set.
+struct Profile {
+  double embed = 0, norm = 0, attention_matrices = 0, cache = 0, attend = 0, ffn_matrices = 0, activation = 0, logits = 0;
+};
+
 struct MemoryPlan {
   std::size_t weights = 0;  // the mapped model file
   std::size_t cache = 0;    // keys and values of the whole context
@@ -48,6 +53,7 @@ class Engine {
   // Forgets everything after the first n tokens.
   void truncate(int n);
   const ModelFile& model() const { return model_; }
+  Profile* profile = nullptr;
 
   // Runs a single layer on the hidden states of up to `batch` tokens, in place, as if they started
   // at `position`. `capture` sees the input of every matrix product. Used by the converter.

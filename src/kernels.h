@@ -18,11 +18,13 @@ struct QuantizedVector {
 };
 
 // The shared key/value history of one group of query heads.
+inline constexpr int kMaxHeadDim = 256;
+
 struct AttentionJob {
   const std::uint16_t* keys;    // half precision, [positions][dim]
   const std::uint16_t* values;  // half precision, [positions][dim]
   int positions;
-  int dim;                      // multiple of 8
+  int dim;                      // multiple of 16, at most kMaxHeadDim
   int queries;                  // number of query heads that share this history
   const float* q;               // [queries][dim]
   float* out;                   // [queries][dim]
