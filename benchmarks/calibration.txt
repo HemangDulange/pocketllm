@@ -1,0 +1,5 @@
+# 4-bit weights with and without calibration. Perplexity as in final-quality.txt. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+135M q4, plain rounding (94.1 MB): q4 perplexity 22.0132 over 6120 tokens, 384.3 tokens/s, peak memory 120.4 MB
+135M q4, calibrated: 20.3390
+360M q4, plain rounding (238.0 MB): q4 perplexity 15.5826 over 6120 tokens, 176.9 tokens/s, peak memory 274.2 MB
+360M q4, calibrated: 14.5052

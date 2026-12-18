@@ -56,8 +56,8 @@ struct MemoryPlan {
 };
 
 // Memory of the program itself: code, system libraries, tokenizer tables and small buffers.
-// The memory tests check that real use stays below plan + this allowance. Linux needs about 7 MB;
-// Windows programs need more for system libraries and thread stacks (23 MB measured under wine).
+// The memory tests check that real use stays below plan + this allowance. Windows
+// programs need more for system libraries and thread stacks.
 #ifdef _WIN32
 inline constexpr std::size_t kProgramMemory = 28 * kMegabyte;
 #else

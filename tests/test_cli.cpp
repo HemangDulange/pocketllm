@@ -67,6 +67,8 @@ static void body() {
   CHECK(r.status == 0 && has(r.out, "q8, 143.9 MB"));
   r = run("inspect --verify --text \"Hello 42\" " + made);
   CHECK(r.status == 0 && has(r.out, "all tensors are intact") && has(r.out, "134.5 million") && has(r.out, "30, hidden size 576") && has(r.out, "\"Hello\"") && has(r.out, "\"4\""));
+  r = run("convert --no-calibration \"" + models_dir + "/SmolLM2-135M-Instruct\" " + made);
+  CHECK(r.status == 0 && has(r.out, "q4, 94.1 MB"));
   std::string bytes = test::read_file(dir.file("made.pllm"));
   bytes[bytes.size() - 5000000] ^= 1;
   test::write_file(dir.file("made.pllm"), bytes);

@@ -1,0 +1,28 @@
+# Where the time goes in the finished engine, 360M q4 model, 1 thread. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+== prompt of 256 tokens
+prompt 163.7 tokens/s, generation 28.7 tokens/s, first token after 1.563 s (256 prompt + 1 new tokens, median of 1, avx2 kernels, 1 threads), peak memory 254.5 MB
+  token lookup               0.0%
+  normalization              0.2%
+  attention matrices        23.3%
+  cache and rotation         0.4%
+  attention scores           8.6%
+  feed-forward matrices     62.4%
+  output layer               5.1%
+== prompt of 1536 tokens
+prompt 97.0 tokens/s, generation 18.4 tokens/s, first token after 15.841 s (1536 prompt + 1 new tokens, median of 1, avx2 kernels, 1 threads), peak memory 306.9 MB
+  token lookup               0.0%
+  normalization              0.1%
+  attention matrices        14.8%
+  cache and rotation         0.4%
+  attention scores          44.2%
+  feed-forward matrices     40.4%
+  output layer               0.1%
+== writing 64 tokens
+prompt 26.5 tokens/s, generation 28.9 tokens/s, first token after 0.038 s (1 prompt + 64 new tokens, median of 1, avx2 kernels, 1 threads), peak memory 245.4 MB
+  token lookup               0.0%
+  normalization              0.1%
+  attention matrices        22.0%
+  cache and rotation         0.2%
+  attention scores           1.1%
+  feed-forward matrices     59.2%
+  output layer              17.3%

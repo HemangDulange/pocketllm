@@ -17,7 +17,7 @@ if(PLLM_SANITIZE)
   add_compile_options(-fsanitize=${PLLM_SANITIZE} -fno-sanitize-recover=all -fno-omit-frame-pointer)
   add_link_options(-fsanitize=${PLLM_SANITIZE})
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  add_link_options(-static)  # one file that runs anywhere, and 2 MB less memory than shared libraries
+  add_link_options(-static)  # one file that runs anywhere and needs less memory
 endif()
 
 # pllm_embed(name file): compiles a file into the program; embedded.h declares the function `name`.

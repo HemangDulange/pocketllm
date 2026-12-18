@@ -77,8 +77,8 @@ void Generator::guess_with_draft(const SamplingOptions& options, int guesses) {
   // The draft first reads everything it has missed, then runs ahead by itself.
   auto logits = draft_->forward(std::span(text_).subspan(static_cast<std::size_t>(draft_->position())), Logits::Last);
   while (true) {
-    // Checking a guess costs about a fifth of a token, making one a quarter. If the small model is
-    // not sure itself, the guess is probably not worth that.
+    // Making and checking a guess both cost time. If the small model is not sure itself, the guess is
+    // probably not worth it.
     if (confidence(logits) < draft_confidence) return;
     guesses_.push_back(sampler_.sample(logits, options, written_ + guesses_.size()));
     if (guesses_.size() == static_cast<std::size_t>(guesses)) return;

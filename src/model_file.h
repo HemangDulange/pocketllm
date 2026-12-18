@@ -82,7 +82,8 @@ class ModelFile {
 
 // Converts a Hugging Face model folder. Works on a few rows at a time, so memory stays low. The q4
 // format first runs a calibration text through the model (see calibrate.h), which takes minutes.
-// `progress` is called with (tensors done, tensors in total).
-void convert_model(const std::string& hf_dir, const std::string& out_path, ModelFormat format, void (*progress)(int, int) = nullptr);
+// `progress` is called with (tensors done, tensors in total). Without `calibrate`, q4 weights are simply
+// rounded to the nearest step, which is only useful to see what calibration is good for.
+void convert_model(const std::string& hf_dir, const std::string& out_path, ModelFormat format, void (*progress)(int, int) = nullptr, bool calibrate = true);
 
 }  // namespace pllm

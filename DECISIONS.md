@@ -18,7 +18,7 @@ One line of reason each, newest phase last.
 
 - **Logit tolerance 5e-4**: float32 sums taken in another order than PyTorch's differ by rounding. The largest difference measured over 312 logit vectors is 1.2e-4 on values around 10 to 30 (4 to 12 parts per million); the limit leaves a factor of 4 for other compilers and is far below what could hide a real error.
 - **Identical greedy text is checked on 52 prompts x 100 tokens per model**, running on past the end-of-turn token so that every prompt really gives 100 comparisons.
-- **The reference stores 202 logits per position plus the log-sum-exp and norm of all 49,152**: the summaries cover the rest at 0.5 MB per model instead of 30 MB.
+- **The reference stores 202 logits per position plus the log-sum-exp and norm of all 49,152**: the summaries cover the rest at 0.16 MB per model instead of 30 MB.
 - **`FloatModel` stays in the repository as a simple, readable oracle**: the fast engine is checked against it and it is the baseline for speed claims.
 - **Own random generator (splitmix64)**: the same seed gives the same text on every platform, which `std::` distributions do not guarantee.
 - **Sanitizer builds compare only prompts of up to 60 tokens, and ThreadSanitizer only the 135M model**: they run the same code 10 to 50 times slower; release builds always run all 52 prompts on both models.
@@ -27,32 +27,32 @@ One line of reason each, newest phase last.
 
 - **Weights are stored as tiles of 8 rows x 32 columns with one half-precision scale per row**: one AVX2 register then holds 4 columns of all 8 rows, so no slow sums across a register are needed.
 - **"MB" means 1,000,000 bytes everywhere**: the stricter reading of the memory limits.
-- **4-bit weights are chosen with calibration data (the idea of GPTQ), and key, value and token matrices stay at 8 bits**: plain rounding made perplexity 23% to 26% worse on the 135M model, and even with keys, values, outputs and layer 0 at 8 bits still 12%; calibration brings it to 8%. Choices were made on the validation split, results are reported on the test split.
+- **4-bit weights are chosen with calibration data (the idea of GPTQ), and key, value and token matrices stay at 8 bits**: with the same layout, plain rounding makes the 135M model 15.7% and the 360M model 11.0% worse, calibration 6.9% and 3.3% (`benchmarks/calibration.txt`). Choices were made on the validation split, results are reported on the test split.
 - **Calibration text is wikitext training text plus chats written by SmolLM2-360M (16k tokens, built into the program)**: never the test split, and no download needed for converting.
-- **Calibration uses the 8-bit model as a stand-in for the original**: it runs several times faster, needs less memory and its outputs differ by well under 1% in perplexity.
-- **The 4-bit files are the default and the ones that the memory limits apply to**: the 135M model at 8 bits fits 200 MB with 1,824 instead of 2,048 tokens; the 360M model at 8 bits needs 478.5 MB for 2,048 tokens, so it can not run in 400 MB (its weights alone take 385 MB) and is kept for comparison only.
-- **The plan reserves 12 MB for the program itself**: measured 7 MB; the rest is for threads and the web server.
-- **Kernels never use fused multiply-add and share one implementation for all instruction sets**: results are then the same bits on every CPU, which makes speculative decoding and the browser build exactly testable, at the price of a few percent of speed.
+- **Calibration uses the 8-bit model as a stand-in for the original**: it runs several times faster, needs less memory and its perplexity differs by less than 1%.
+- **The 4-bit files are the default and the ones that the memory limits apply to**: the 135M model at 8 bits fits 200 MB with 1,824 instead of 2,048 tokens; the 360M model at 8 bits needs 479.0 MB for 2,048 tokens, so it can not run in 400 MB (its weights alone take 385 MB) and is kept for comparison only.
+- **The plan reserves 12 MB for the program itself**: the measured peaks stay about 5 MB below the plan (`benchmarks/final-memory-limits.txt`).
+- **Kernels never use fused multiply-add and share one implementation for all instruction sets**: results are then the same bits on every CPU, which makes speculative decoding and the browser build exactly testable, at the price of some speed in attention.
 - **AVX2 kernels arrived in this phase, not in phase 4**: calibration would take hours with the portable ones.
 - **When the context is full, old turns are dropped until half of it is free**: every drop means reading the rest again, so it should be rare.
-- **The Linux program is linked statically**: one file that runs anywhere, and 2.4 MB less memory.
+- **The Linux program is linked statically**: one file that runs anywhere and needs less memory than shared libraries.
 
 ## Phase 4
 
-- **Profile first**: at short contexts the feed-forward matrices took 65% of the time, at 1,500 tokens attention took 38%; both were worked on in that order of gain (`benchmarks/speed-log.txt`).
+- **Profile first**: with short prompts the feed-forward matrices take most of the time, with long ones attention does (`benchmarks/profile.txt`), so both were improved (`benchmarks/speed-log.txt`).
 - **The tolerance between AVX2 and portable kernels is zero**: both must return the same bits, for any number of threads and any batch size, so a single wrong rounding step fails a test.
 - **No fused multiply-add, although the laptop has it**: WebAssembly and plain x86-64 do not, and results would differ; the matrix products use integers anyway, so only attention would gain.
 - **Tasks are handed out one at a time from a shared counter**: a thread slowed down by another program then holds up the others less than with a fixed split.
 - **Waiting threads spin for some microseconds before they sleep**: the engine starts hundreds of small jobs per token, and waking a sleeping thread costs more than most of them.
 - **At most 8 threads by default**: generation is limited by memory speed, not by arithmetic.
-- **Batches of 32 prompt tokens**: 64 was only 3% faster and needs more working memory.
+- **Batches of 32 prompt tokens**: larger ones were hardly faster and need more working memory.
 - **Memory limits are measured with 6 threads**, as on the target laptop, although the test machine has 2 cores.
 
 ## Phase 5
 
 - **Random numbers depend only on seed, position and token**: a guess is kept exactly when the model itself would have drawn the same token, so sampled output with speculation is identical to normal sampling, not just equal on average. Sharing the numbers with the draft also makes both models agree more often.
-- **The draft stops guessing when its best token is below 60%**: making a guess costs about a quarter of a token and checking it a fifth, so doubtful guesses lose time.
-- **"Auto" measures each way and uses the fastest; the draft only gets a chance while the main model is sure of itself (over 80% on average)**: on free text the draft model made generation up to 22% slower on the test machine.
+- **The draft stops guessing when its best token is below 60%**: making and checking a guess both cost a noticeable part of a normal token, so doubtful guesses lose time.
+- **"Auto" measures each way and uses the fastest; the draft only gets a chance while the main model is sure of itself (over 80% on average)**: on free text the draft model made generation up to 22% slower on the test machine (`benchmarks/speculation.txt`).
 - **The draft model is off unless `--draft` is given**: it costs 146 MB and helps mainly with code and lists.
 - **JSON schemas are enforced byte by byte with a state machine over all tokens**, not by retrying: every output is valid on the first try.
 - **When the token budget runs low, the machine writes the shortest valid ending itself**: "always valid" must also hold for small token limits.
@@ -71,7 +71,7 @@ One line of reason each, newest phase last.
 - **One connection per request, no keep-alive**: simpler, and for one local user the cost does not matter.
 - **The built web page is committed (web/embedded/index.html)**: building the program then needs no Node; CI checks that it matches the sources.
 - **The font (Atkinson Hyperlegible Next, OFL) is inside the page**: the app must work without internet.
-- **On Windows the plan reserves 28 MB for the program instead of 12**: under wine 23 MB were measured, because every thread stack counts in full; real Windows could not be measured here.
+- **On Windows the plan reserves 28 MB for the program instead of 12**: under wine every thread stack counts in full, so the program needs more; real Windows could not be measured here.
 - **Yellow means attention, teal means probability, nothing else has a colour**: the view explains itself that way.
 
 ## Phase 7
@@ -84,3 +84,13 @@ One line of reason each, newest phase last.
 - **Finished pieces are kept when a download fails**: trying again continues where it stopped.
 - **The link to the source code is made from the page's own address** (`NAME.github.io/pocketllm`): the GitHub account name was not known while building.
 - **`push() + finish()` on one line was a bug**: C++ leaves the order open, g++ and clang chose differently, and broken characters in token labels looked different. The exact comparison between the browser and native builds found it.
+
+## Phase 8
+
+- **llama.cpp is measured twice**: limited to AVX2, like the target laptop, and with everything the test server offers. Only the first comparison would flatter PocketLLM.
+- **All programs run in turn, five rounds, and the median counts**: the cloud machine changes its speed by a third within minutes.
+- **No generation speed for llama.cpp after long prompts**: `llama-bench` always generates from an empty context, so the numbers would not be comparable.
+- **Perplexity is measured the way llama.cpp does it** (windows of 512 tokens, second half counts): both programs then give the same value for the original weights (19.0214 and 19.0214; 14.0423 and 14.0424).
+- **Windows programs are built on Linux and tested on real Windows in CI**: one build path, and the laptop gets exactly what was tested.
+- **Start Chat.bat lets the system pick a free port**: a fixed one could be taken.
+- **The sanitizer job in CI leaves out the long model tests**: they were run locally and would take hours on shared machines.

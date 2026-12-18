@@ -9,6 +9,7 @@ node_modules/
 *.pllm
 *.bin.part
 /web/embedded/model/
+/pocketllm-windows.zip
 /emsdk/
 /web/dist/
 /web/public/

@@ -1,0 +1,32 @@
+name: Release
+# Runs for tags like v1.0.0 and attaches pocketllm-windows.zip to the release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  windows-zip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Download and convert the models
+        run: |
+          tools/download_models.sh
+          cmake -S . -B build-release
+          cmake --build build-release -j "$(nproc)" --target pocketllm
+          for m in 135M 360M; do build-release/pocketllm convert models/SmolLM2-$m-Instruct models/$m-q4.pllm; done
+      - name: Build pocketllm-windows.zip
+        run: |
+          pip install --break-system-packages ziglang==0.17.1
+          tools/make_release.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --title "PocketLLM $TAG" --generate-notes
+          gh release upload "$TAG" pocketllm-windows.zip --clobber

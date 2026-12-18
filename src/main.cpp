@@ -34,6 +34,8 @@ constexpr const char* kUsage =
     "  pocketllm inspect [--verify] [--text TEXT] MODEL.pllm\n"
     "                                           show what is inside a model file\n"
     "\n"
+    "options for convert:\n"
+    "  --no-calibration      round q4 weights without looking at their effect (faster, but worse)\n"
     "options for chat, serve and bench:\n"
     "  --max-ram MB          never use more memory than this (default 700)\n"
     "  --context TOKENS      how much text the model can look back on (default 2048)\n"
@@ -155,6 +157,7 @@ int serve_command(Args& args) {
 
 int convert_command(Args& args) {
   const ModelFormat format = parse_format(args.option("--format", "q4"));
+  const bool calibrate = !args.flag("--no-calibration");
   const std::string from = args.positional("folder with config.json, tokenizer.json and model.safetensors");
   const std::string to = args.positional("output file");
   args.done();
@@ -164,7 +167,7 @@ int convert_command(Args& args) {
     if (percent == shown) return;
     shown = percent;
     std::fprintf(stderr, "\rconverting: %d%%%s", percent, percent == 100 ? "\n" : "");
-  });
+  }, calibrate);
   const ModelFile file(to);
   std::printf("%s: %s, %s\n", to.c_str(), format_name(file.format()), megabytes(file.file_size()).c_str());
   std::printf("peak memory: %s\n", megabytes(peak_memory()).c_str());

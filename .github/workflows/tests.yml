@@ -1,0 +1,97 @@
+name: Tests
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: tools/check_repository.sh
+      - name: Keep the models between runs
+        uses: actions/cache@v6
+        with:
+          path: models
+          key: models-${{ hashFiles('src/quant.*', 'src/calibrate.*', 'src/model_file.*', 'src/kernels*', 'data/calibration.txt', 'tools/download_models.sh') }}
+      - run: tools/download_models.sh
+      - name: Build and run all tests
+        run: tools/check_all.sh release
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The committed web page matches its sources
+        working-directory: web
+        run: |
+          npm ci
+          npm run build:embedded
+          git diff --exit-code embedded
+      - name: Test the web page
+        run: node web/tests/embedded.mjs build-release/pocketllm models/135M-q4.pllm
+      - name: Build the Windows programs
+        run: |
+          pip install --break-system-packages ziglang==0.17.1
+          tools/build_windows.sh
+          tools/check_windows_exe.sh build-windows/pocketllm.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-programs
+          path: build-windows/*.exe
+          retention-days: 3
+      - uses: actions/upload-artifact@v7
+        with:
+          name: models
+          path: |
+            models/*-q4.pllm
+            models/135M-q8.pllm
+          compression-level: 0
+          retention-days: 1
+
+  sanitizers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [asan, tsan]
+    steps:
+      - uses: actions/checkout@v7
+      # These need no real model, or only its tokenizer, and cover threads, parsers and the engine's kernels.
+      - run: tools/download_models.sh 135M
+      - run: mkdir -p models/SmolLM2-360M-Instruct && cp models/SmolLM2-135M-Instruct/tokenizer.json models/SmolLM2-360M-Instruct/
+      - run: CTEST_ARGS="-R json|safetensors|kernels|sampler|thread_pool|tokenizer|model_file -E output" tools/check_all.sh ${{ matrix.kind }}
+
+  windows:
+    needs: linux
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-programs
+          path: bin
+      - uses: actions/download-artifact@v8
+        with:
+          name: models
+          path: models
+      - run: tools/download_models.sh
+      - name: Run the tests on real Windows
+        run: |
+          for t in json safetensors kernels sampler thread_pool tokenizer json_schema model_file real_files server; do
+            echo "== $t"; bin/test_$t.exe tests/data models
+          done
+          echo "== cli"; bin/test_cli.exe tests/data models "$(cygpath -w "$PWD/bin/pocketllm.exe")"
+          for mode in 135M-q4 360M-q4 both-q4; do bin/test_memory.exe tests/data models $mode; done
+          for model in 135M 360M; do bin/test_app_memory.exe tests/data models $model; done

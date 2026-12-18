@@ -53,7 +53,7 @@ completely full context (`test_memory`).
 | 360M | 8-bit | 385.5 MB | 478.8 MB | 2048 | 16.36 | +0.1% |
 | 360M | 4-bit | 238.0 MB | 331.2 MB | 2048 | 17.03 | +4.2% |
 
-- Both 4-bit models together: 477.4 MB (limit 650). Converting the 360M model to 4 bits: 152.6 MB with 2 threads (limit 300).
+- Both 4-bit models together: 477.4 MB (limit 650). Converting the 360M model to 4 bits: 172.7 MB (limit 300).
 - `test_engine`: no heap allocation while generating; batch sizes 1 to 64 give the same bits; long chats keep the system prompt.
 - `test_kernels`: portable and AVX2 kernels give the same bits for 200 random inputs.
 - The Windows build passes the same tests under wine, including the memory limits (153.2 MB and 334.4 MB).
@@ -103,7 +103,7 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
 - Greedy replies and every X-ray number are equal to the portable native build for three prompts.
 - WebAssembly memory with a completely full context of 2,048 tokens: 148.2 MB (limit 256 MB, enforced by the module).
 - `tools/build_wasm.sh test`: the WebAssembly kernels give the same bits as the portable ones.
-- Speed in Node on the cloud machine: 40.3 tokens/s, 9.5 tokens/s with X-ray.
+- Speed in Node on the cloud machine (`benchmarks/wasm.txt`): 41.9 tokens/s, 8.8 tokens/s with X-ray.
 
 ## Notes for next session
 

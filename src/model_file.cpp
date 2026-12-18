@@ -236,14 +236,14 @@ std::vector<std::string> ModelFile::verify() const {
   return damaged;
 }
 
-void convert_model(const std::string& hf_dir, const std::string& out_path, ModelFormat format, void (*progress)(int, int)) {
+void convert_model(const std::string& hf_dir, const std::string& out_path, ModelFormat format, void (*progress)(int, int), bool calibrate) {
   const ModelConfig config = ModelConfig::from_hf_json(hf_dir + "/config.json");
   check_engine_sizes(config);
   // For q4, an 8-bit copy of the model reads the calibration text, layer by layer.
   const TempFile rough_path(out_path + ".q8.part");
   std::optional<ModelFile> rough;
   std::optional<Calibrator> calibrator;
-  if (format == ModelFormat::Q4) {
+  if (format == ModelFormat::Q4 && calibrate) {
     convert_model(hf_dir, rough_path.name, ModelFormat::Q8);
     rough.emplace(rough_path.name);
     calibrator.emplace(*rough, rough->tokenizer().encode(calibration_text()));
@@ -302,7 +302,7 @@ void convert_model(const std::string& hf_dir, const std::string& out_path, Model
       if (t.dtype != "BF16" || t.shape != shape) throw Error("tensor " + w.hf_name + " has an unexpected type or shape");
       const WeightType type = type_of(w, format);
       if (calibrator && w.name.ends_with(".attn_norm")) calibrator->next_layer();
-      const float* factor = type == WeightType::Q4 ? calibrator->factor(w.name.substr(w.name.rfind('.') + 1)) : nullptr;
+      const float* factor = calibrator && type == WeightType::Q4 ? calibrator->factor(w.name.substr(w.name.rfind('.') + 1)) : nullptr;
       Checksum sum;
       const int step = w.norm ? 1 : kTileRows;
       const std::size_t source_step = static_cast<std::size_t>(step) * static_cast<std::size_t>(w.cols) * 2;

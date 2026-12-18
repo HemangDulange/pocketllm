@@ -1,8 +1,10 @@
 # Whole process, context of 2048 tokens completely full. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
-135M-q4: context 2048, measured peak 150.0 MB, plan 155.0 MB, limit 200 MB
-360M-q4: context 2048, measured peak 331.3 MB, plan 336.1 MB, limit 400 MB
-both-q4: context 2048, measured peak 477.5 MB, plan 482.2 MB, limit 650 MB
-135M-q8: context 1824, measured peak 194.6 MB, plan 199.5 MB, limit 200 MB
-360M-q8: context 2048, measured peak 478.8 MB, plan 483.6 MB, limit 700 MB
+135M-q4: context 2048, measured peak 150.2 MB, plan 155.0 MB, limit 200 MB
+360M-q4: context 2048, measured peak 331.4 MB, plan 336.1 MB, limit 400 MB
+both-q4: context 2048, measured peak 477.6 MB, plan 482.2 MB, limit 650 MB
+135M-q8: context 1824, measured peak 194.8 MB, plan 199.5 MB, limit 200 MB
+360M-q8: context 2048, measured peak 479.0 MB, plan 483.6 MB, limit 700 MB
 135M web server with X-ray: 2048 of 2048 tokens, measured peak 151.6 MB, plan 156.5 MB, limit 200.0 MB
 360M web server with X-ray: 2048 of 2048 tokens, measured peak 332.9 MB, plan 337.7 MB, limit 400.0 MB
+converting 135M to q4: peak memory: 100.1 MB, limit 300 MB
+converting 360M to q4: peak memory: 172.7 MB, limit 300 MB

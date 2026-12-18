@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" font-family="Segoe UI, Helvetica, Arial, sans-serif" font-size="15" role="img" aria-label="Architecture of PocketLLM">
+  <rect width="960" height="560" fill="#f6fafa"/>
+  <style>.b{fill:#fff;stroke:#7f9aa3}.s{fill:#0b6e82}.y{fill:#f7c948}.t{font-weight:700;fill:#12252d}.d{fill:#4f666f;font-size:13px}.w{fill:#fff}.a{stroke:#12252d;stroke-width:1.6;fill:none;marker-end:url(#m)}</style>
+  <defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#12252d"/></marker></defs>
+
+  <text x="30" y="38" class="t">Ways in</text>
+  <rect x="30" y="52" width="200" height="54" class="b"/><text x="44" y="75" class="t">chat, bench, inspect</text><text x="44" y="95" class="d">src/main.cpp</text>
+  <rect x="250" y="52" width="200" height="54" class="b"/><text x="264" y="75" class="t">Web server and page</text><text x="264" y="95" class="d">src/server.cpp, web/</text>
+  <rect x="470" y="52" width="200" height="54" class="b"/><text x="484" y="75" class="t">Browser demo</text><text x="484" y="95" class="d">src/wasm.cpp, web/src/</text>
+  <path class="a" d="M130 106v34"/><path class="a" d="M350 106v34"/><path class="a" d="M570 106v34"/>
+
+  <rect x="30" y="142" width="640" height="66" class="b"/>
+  <text x="44" y="167" class="t">Chat</text><text x="44" y="189" class="d">src/chat.cpp: prompt, reuse of earlier turns, what to forget when the context is full</text>
+  <path class="a" d="M350 208v28"/>
+
+  <rect x="30" y="238" width="640" height="66" class="s"/>
+  <text x="44" y="263" class="w" font-weight="700">Generator</text><text x="44" y="285" class="w" font-size="13">src/generator.cpp: next token, or several with speculative decoding (draft model, repeated text)</text>
+  <path class="a" d="M350 304v28"/>
+
+  <rect x="30" y="334" width="640" height="86" class="y"/>
+  <text x="44" y="359" class="t">Engine</text><text x="44" y="381" fill="#12252d" font-size="13">src/engine.cpp: attention, feed-forward, key/value cache, X-ray view</text>
+  <text x="44" y="403" fill="#12252d" font-size="13">src/kernels_*.cpp: the same inner loops for plain C++, AVX2 and WebAssembly, with identical results</text>
+  <path class="a" d="M350 420v28"/>
+
+  <rect x="30" y="450" width="640" height="66" class="b"/>
+  <text x="44" y="475" class="t">Model file (.pllm)</text><text x="44" y="497" class="d">src/model_file.cpp: tokenizer and weights, mapped into memory read-only and used in place</text>
+
+  <text x="720" y="128" class="t">Helpers</text>
+  <rect x="720" y="142" width="210" height="66" class="b"/><text x="734" y="167" class="t">Tokenizer</text><text x="734" y="189" class="d">src/tokenizer.cpp</text>
+  <rect x="720" y="222" width="210" height="46" class="b"/><text x="734" y="250" class="t">Sampler <tspan class="d" font-weight="400">src/sampler.cpp</tspan></text>
+  <rect x="720" y="278" width="210" height="46" class="b"/><text x="734" y="297" class="t">JSON schema</text><text x="734" y="315" class="d">src/json_schema.cpp</text>
+  <rect x="720" y="334" width="210" height="86" class="b"/><text x="734" y="359" class="t">Threads, arena</text><text x="734" y="381" class="d">src/thread_pool.cpp</text><text x="734" y="401" class="d">src/memory.cpp</text>
+  <path class="a" d="M720 175h-48"/><path class="a" d="M720 258h-48"/><path class="a" d="M720 377h-48"/><path class="a" d="M720 300h-22v-18h-26"/>
+  <rect x="720" y="450" width="210" height="66" class="b"/><text x="734" y="475" class="t">Converter</text><text x="734" y="497" class="d">calibrate.cpp, quant.cpp</text>
+  <path class="a" d="M720 483h-48"/>
+</svg>
