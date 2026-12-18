@@ -1,5 +1,6 @@
 #pragma once
 // A tiny test helper: CHECK records failures and the process exits with 1 if there were any.
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -18,8 +19,8 @@
 
 namespace test {
 
-inline int failures = 0;
-inline long checks = 0;
+inline std::atomic<int> failures = 0;  // atomic, because some tests check from several threads
+inline std::atomic<long> checks = 0;
 inline std::string data_dir, models_dir, argument;
 
 #ifdef PLLM_FEWER_PROMPTS
@@ -136,7 +137,7 @@ inline int run(int argc, char** argv, void (*body)()) {
   } catch (const std::exception& e) {
     fail("test", 0, std::string("unexpected exception: ") + e.what());
   }
-  std::printf("%ld checks, %d failures\n", checks, failures);
+  std::printf("%ld checks, %d failures\n", checks.load(), failures.load());
   return failures ? 1 : 0;
 }
 

@@ -55,7 +55,7 @@ static void body() {
   // chat
   r = run("chat --temperature 0 --max-tokens 30 " + large, "What is the capital of France?\n/new\nWhat is the capital of Italy?\n/exit\n");
   CHECK(r.status == 0 && has(r.out, "Paris") && has(r.out, "Rome") && has(r.err, "Memory plan for 2048 tokens") && has(r.err, "peak memory"));
-  r = run("chat --max-ram 130 --temperature 0 --max-tokens 5 --system \"You are a poet.\" " + q4, "Hi\n");
+  r = run("chat --max-ram 145 --temperature 0 --max-tokens 5 --system \"You are a poet.\" " + q4, "Hi\n");
   CHECK(r.status == 0 && has(r.err, "The context was reduced from 2048 to"));
   test::write_file(dir.file("schema.json"), R"({"type":"object","properties":{"answer":{"type":"integer"}},"required":["answer"]})");
   r = run("chat --max-tokens 20 --draft " + q4 + " --schema \"" + dir.file("schema.json") + "\" " + large, "How many legs has a dog?\n");

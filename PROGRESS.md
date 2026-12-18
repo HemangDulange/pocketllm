@@ -5,7 +5,7 @@
 - [x] Phase 3: Compression and memory
 - [x] Phase 4: Speed
 - [x] Phase 5: Smart decoding
-- [ ] Phase 6: App
+- [x] Phase 6: App
 - [ ] Phase 7: Browser demo
 - [ ] Phase 8: Finish
 
@@ -14,6 +14,8 @@
     tools/download_models.sh      # 1 GB, once
     tools/check_all.sh            # g++, clang, ASan+UBSan, TSan
     tools/build_windows.sh        # cross-build, needs: pip install ziglang
+    tools/check_windows_exe.sh build-windows/pocketllm.exe
+    cd web && npm ci && npm run build:embedded && node tests/embedded.mjs ../build-release/pocketllm ../models/135M-q4.pllm
 
 ## Phase 1 evidence
 
@@ -75,6 +77,18 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
 - `benchmarks/speculation.txt` (360M with the 135M draft, 2 threads): the draft alone ranges from 0.78x (question, sampled)
   to 1.32x (code, greedy); auto ranges from 0.97x to 1.23x. Speculation is a small gain here, because the 135M model is
   only 2.7 times smaller than the 360M model.
+
+## Phase 6 evidence
+
+- `test_cli` runs chat, serve, convert, bench and inspect as a user would; `test_server` covers every address, 30 kinds of
+  bad requests, streaming, JSON schemas, seeds, waiting clients and a client that leaves.
+- `test_xray`: attention within 0.0003 and probabilities within 0.0007 of transformers. `test_server` recomputes every X-ray
+  number that the endpoint sends with a second engine; `web/tests/embedded.mjs` compares the page with what was sent.
+- `test_app_memory`, web server with X-ray and a full context of 2,048 tokens: 151.8 MB (135M) and 332.9 MB (360M); Windows
+  build under wine: 167.0 MB and 348.2 MB. Limits: 200 and 400 MB.
+- Looked at desktop and phone screenshots in both themes. Fixed: unreadable half-strength highlights in the dark theme,
+  "istant" in front of older replies, the last line hidden behind the input.
+- The Windows exe (1.4 MB) builds, has no AVX-512 and passes `test_cli` and `test_server` under wine.
 
 ## Notes for next session
 

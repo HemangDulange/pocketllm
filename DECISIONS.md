@@ -60,3 +60,16 @@ One line of reason each, newest phase last.
 - **Only properties named in the schema are written**, also when additionalProperties is true: that is valid for every such schema.
 - **Whole numbers have at most 15 digits**: more are not exact in JavaScript and many other JSON readers.
 - **Sanitizer builds use a few prompts per test, release builds 200 prompts, 1,500 seeds and 1,100 JSON generations.**
+
+## Phase 6
+
+- **The X-ray numbers come from the same run that writes the text**: attention is the softmax result averaged over heads, and the guess after each layer is the real output layer applied to the state at that point; both are checked against transformers.
+- **X-ray turns speculation off and shows the time without its own extra work**: the 33 extra output layers per token would otherwise hide the real speed; the line below a reply says "with X-ray".
+- **Probabilities in the X-ray are the model's own, before temperature, top-k and top-p**: that is what the model "thinks"; settings only decide how one word is picked from it.
+- **The server listens on 127.0.0.1 only and checks Host and Origin**: otherwise any web site in the user's browser could use the model or read replies.
+- **One reply at a time, three more may wait, then status 503**: a second model context would not fit the memory limits.
+- **One connection per request, no keep-alive**: simpler, and for one local user the cost does not matter.
+- **The built web page is committed (web/embedded/index.html)**: building the program then needs no Node; CI checks that it matches the sources.
+- **The font (Atkinson Hyperlegible Next, OFL) is inside the page**: the app must work without internet.
+- **On Windows the plan reserves 28 MB for the program instead of 12**: under wine 23 MB were measured, because every thread stack counts in full; real Windows could not be measured here.
+- **Yellow means attention, teal means probability, nothing else has a colour**: the view explains itself that way.
