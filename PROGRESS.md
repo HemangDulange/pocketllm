@@ -3,7 +3,7 @@
 - [x] Phase 1: Loading and tokenizer
 - [x] Phase 2: Float model
 - [x] Phase 3: Compression and memory
-- [ ] Phase 4: Speed
+- [x] Phase 4: Speed
 - [ ] Phase 5: Smart decoding
 - [ ] Phase 6: App
 - [ ] Phase 7: Browser demo
@@ -32,23 +32,38 @@
 
 ## Phase 3 evidence
 
-Measured on the 2-core Intel Xeon 2.10 GHz cloud machine, 1 thread. Perplexity: first 6,138 predictions of the
+Measured on the 2-core Intel Xeon 2.10 GHz cloud machine (updated in phase 4). Perplexity: first 6,138 predictions of the
 wikitext-2 test split in windows of 1,024 tokens (`benchmarks/quality.txt`). Peak memory: whole process with a
 completely full context (`test_memory`).
 
 | Model | Format | File | Peak memory | Context | Perplexity | Against float |
 |---|---|---|---|---|---|---|
-| 135M | float | 269.9 MB | 307.2 MB | 1024 | 21.33 | |
-| 135M | 8-bit | 143.9 MB | 194.4 MB | 1824 | 21.45 | +0.6% |
-| 135M | 4-bit | 94.1 MB | 149.9 MB | 2048 | 22.97 | +7.7% |
-| 360M | float | 724.6 MB | 780.6 MB | 1024 | 16.34 | |
-| 360M | 8-bit | 385.5 MB | 478.5 MB | 2048 | 16.38 | +0.3% |
-| 360M | 4-bit | 238.0 MB | 331.0 MB | 2048 | 17.02 | +4.2% |
+| 135M | float | 269.9 MB | 307.7 MB | 1024 | 21.33 | |
+| 135M | 8-bit | 143.9 MB | 194.6 MB | 1824 | 21.46 | +0.6% |
+| 135M | 4-bit | 94.1 MB | 150.0 MB | 2048 | 22.94 | +7.6% |
+| 360M | float | 724.6 MB | 781.1 MB | 1024 | 16.34 | |
+| 360M | 8-bit | 385.5 MB | 478.8 MB | 2048 | 16.36 | +0.1% |
+| 360M | 4-bit | 238.0 MB | 331.2 MB | 2048 | 17.03 | +4.2% |
 
-- Both 4-bit models together: 477.0 MB (limit 650). Converting the 360M model to 4 bits: 174.8 MB (limit 300).
+- Both 4-bit models together: 477.4 MB (limit 650). Converting the 360M model to 4 bits: 152.6 MB with 2 threads (limit 300).
 - `test_engine`: no heap allocation while generating; batch sizes 1 to 64 give the same bits; long chats keep the system prompt.
 - `test_kernels`: portable and AVX2 kernels give the same bits for 200 random inputs.
 - The Windows build passes the same tests under wine, including the memory limits (153.2 MB and 334.4 MB).
+
+## Phase 4 evidence
+
+Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
+
+| 360M model | Prompt | Generation |
+|---|---|---|
+| Phase 2 float version, 1 thread | 17.6 tokens/s | 5.0 tokens/s |
+| 4-bit, 1 thread | 162.2 tokens/s | 29.1 tokens/s (5.8x) |
+| 4-bit, 2 threads | 282.8 tokens/s | 53.5 tokens/s (10.6x) |
+
+- Every change with numbers before and after: `benchmarks/speed-log.txt`.
+- `test_kernels`: AVX2 and portable results are bit-identical. `test_engine`: so are results for 1, 2, 3 and 8 threads
+  and for batches of 1, 2, 7, 32 and 64 tokens.
+- The Windows exe has no AVX-512 instructions (`tools/check_windows_exe.sh`) and passes the kernel and thread tests under wine.
 
 ## Notes for next session
 

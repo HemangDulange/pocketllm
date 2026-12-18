@@ -1,0 +1,7 @@
+# 4-bit engine against the plain float model of phase 2. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+135M phase 2: float32 baseline, 1 thread: prompt 51.90 tokens/s, generation 13.64 tokens/s
+135M 4-bit: prompt 464.4 tokens/s, generation 77.1 tokens/s, first token after 0.138 s (64 prompt + 32 new tokens, median of 3, avx2 kernels, 1 threads), peak memory 100.1 MB
+135M 4-bit: prompt 703.0 tokens/s, generation 277.9 tokens/s, first token after 0.091 s (64 prompt + 32 new tokens, median of 3, avx2 kernels, 2 threads), peak memory 100.2 MB
+360M phase 2: float32 baseline, 1 thread: prompt 17.59 tokens/s, generation 5.03 tokens/s
+360M 4-bit: prompt 162.2 tokens/s, generation 29.1 tokens/s, first token after 0.395 s (64 prompt + 32 new tokens, median of 3, avx2 kernels, 1 threads), peak memory 246.3 MB
+360M 4-bit: prompt 282.8 tokens/s, generation 53.5 tokens/s, first token after 0.226 s (64 prompt + 32 new tokens, median of 3, avx2 kernels, 2 threads), peak memory 246.3 MB

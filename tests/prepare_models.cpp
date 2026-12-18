@@ -22,6 +22,7 @@ static void body() {
       CHECK(ModelFile(out).verify().empty());
       std::printf("converted %s, peak memory so far %s\n", out.c_str(), megabytes(peak_memory()).c_str());
     }
-  CHECK_MSG(peak_memory() < 300 * kMegabyte, megabytes(peak_memory()));
+  // Sanitizers keep several bytes of their own for each byte, so there the number means nothing.
+  if (!test::kFewer) CHECK_MSG(peak_memory() < 300 * kMegabyte, megabytes(peak_memory()));
 }
 TEST_MAIN(body)

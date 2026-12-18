@@ -1,7 +1,7 @@
 # wikitext-2 test split, windows of 1024 tokens. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
-135M-float: file 269.9 MB, float perplexity 21.3277 over 6138 tokens, 60.2 tokens/s, peak memory 307.2 MB
-135M-q8: file 143.9 MB, q8 perplexity 21.4506 over 6138 tokens, 163.8 tokens/s, peak memory 181.1 MB
-135M-q4: file 94.1 MB, q4 perplexity 22.9691 over 6138 tokens, 177.8 tokens/s, peak memory 131.3 MB
-360M-q8: file 385.5 MB, q8 perplexity 16.3786 over 6138 tokens, 57.6 tokens/s, peak memory 441.6 MB
-360M-q4: file 238.0 MB, q4 perplexity 17.0177 over 6138 tokens, 76.2 tokens/s, peak memory 294.1 MB
-360M-float: file 724.6 MB, float perplexity 16.3376 over 6138 tokens, 20.2 tokens/s, peak memory 780.6 MB
+135M-float: file 269.9 MB, float perplexity 21.3275 over 6138 tokens, 118.2 tokens/s, peak memory 307.7 MB
+135M-q8: file 143.9 MB, q8 perplexity 21.4606 over 6138 tokens, 333.8 tokens/s, peak memory 181.8 MB
+135M-q4: file 94.1 MB, q4 perplexity 22.9443 over 6138 tokens, 354.2 tokens/s, peak memory 131.8 MB
+360M-float: file 724.6 MB, float perplexity 16.3374 over 6138 tokens, 47.8 tokens/s, peak memory 781.1 MB
+360M-q8: file 385.5 MB, q8 perplexity 16.3569 over 6138 tokens, 156.8 tokens/s, peak memory 442.1 MB
+360M-q4: file 238.0 MB, q4 perplexity 17.0253 over 6138 tokens, 180.0 tokens/s, peak memory 294.6 MB

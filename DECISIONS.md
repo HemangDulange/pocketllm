@@ -36,3 +36,14 @@ One line of reason each, newest phase last.
 - **AVX2 kernels arrived in this phase, not in phase 4**: calibration would take hours with the portable ones.
 - **When the context is full, old turns are dropped until half of it is free**: every drop means reading the rest again, so it should be rare.
 - **The Linux program is linked statically**: one file that runs anywhere, and 2.4 MB less memory.
+
+## Phase 4
+
+- **Profile first**: at short contexts the feed-forward matrices took 65% of the time, at 1,500 tokens attention took 38%; both were worked on in that order of gain (`benchmarks/speed-log.txt`).
+- **The tolerance between AVX2 and portable kernels is zero**: both must return the same bits, for any number of threads and any batch size, so a single wrong rounding step fails a test.
+- **No fused multiply-add, although the laptop has it**: WebAssembly and plain x86-64 do not, and results would differ; the matrix products use integers anyway, so only attention would gain.
+- **Tasks are handed out one at a time from a shared counter**: a thread slowed down by another program then holds up the others less than with a fixed split.
+- **Waiting threads spin for some microseconds before they sleep**: the engine starts hundreds of small jobs per token, and waking a sleeping thread costs more than most of them.
+- **At most 8 threads by default**: generation is limited by memory speed, not by arithmetic.
+- **Batches of 32 prompt tokens**: 64 was only 3% faster and needs more working memory.
+- **Memory limits are measured with 6 threads**, as on the target laptop, although the test machine has 2 cores.

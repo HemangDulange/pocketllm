@@ -9,13 +9,15 @@
 #include "model_reference.h"
 
 static std::atomic<long> allocations = 0;
-void* operator new(std::size_t n) {
+// Not inlined, because GCC would otherwise see malloc and delete side by side and warn.
+#define NOINLINE __attribute__((noinline))
+NOINLINE void* operator new(std::size_t n) {
   ++allocations;
   if (void* p = std::malloc(n)) return p;
   throw std::bad_alloc();
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+NOINLINE void operator delete(void* p) noexcept { std::free(p); }
+NOINLINE void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 using namespace pllm;
 using Ids = std::vector<std::int32_t>;
