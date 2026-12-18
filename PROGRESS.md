@@ -7,7 +7,7 @@
 - [x] Phase 5: Smart decoding
 - [x] Phase 6: App
 - [x] Phase 7: Browser demo
-- [ ] Phase 8: Finish
+- [x] Phase 8: Finish
 
 ## How to check everything
 
@@ -105,9 +105,22 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
 - `tools/build_wasm.sh test`: the WebAssembly kernels give the same bits as the portable ones.
 - Speed in Node on the cloud machine (`benchmarks/wasm.txt`): 41.9 tokens/s, 8.8 tokens/s with X-ray.
 
+## Phase 8 evidence
+
+- A fresh clone in a temporary folder, following only the README: builds, chats, and passes all 27 tests in 46 minutes on
+  2 cores, including all memory limits. Its web page, browser demo and Windows steps pass too, and it converts both models
+  to exactly the same bytes. (The original model files were copied in instead of downloaded a second time.)
+- The final Windows build under wine: 158.5 MB (135M), 339.7 MB (360M), 490.9 MB (both); with web server and X-ray 166.8 MB
+  and 348.1 MB. `Start Chat.bat` and `Run Benchmark.bat` were run under wine.
+- Benchmarks against llama.cpp are in `benchmarks/final-*.txt`, results in the README.
+- Not checked yet, because nothing was pushed: the three GitHub workflows, and the program on real Windows.
+
 ## Notes for next session
 
 - Reference data comes from `tools/make_tokenizer_reference.py`. Use the raw tokenizer.json as truth,
   not transformers' AutoTokenizer (see DECISIONS.md).
-- `test_float_model` takes about 20 minutes in release mode; run it when float_model, sampler or the loader change.
+- `test_float_model` takes about 22 minutes in release mode; run it when float_model, sampler or the loader change.
+- Watch the first run of the `windows` job: real Windows may count memory differently from wine. The reserve is
+  `kProgramMemory` in `src/engine.h`.
+- `pocketllm-windows.zip` (317 MB) is built by `tools/make_release.sh`; it is not in the repository.
 - The GitHub account name is unknown. After the "Ship it" prompt: put the demo address into the README.
