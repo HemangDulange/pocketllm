@@ -100,8 +100,16 @@ static std::vector<float> run_all(const Kernels& k, unsigned seed) {
   for (const WeightType type : {WeightType::Q4, WeightType::Q8, WeightType::BF16}) {
     const auto packed = pack(type, m, rows, cols);
     std::vector<float> out(static_cast<std::size_t>(rows));
-    if (type == WeightType::BF16) k.multiply_bf16(packed.data(), rows, cols, x.data(), out.data());
-    else (type == WeightType::Q4 ? k.multiply_q4 : k.multiply_q8)(packed.data(), rows / 8, cols, {q.data(), scale.data(), sum.data()}, out.data());
+    if (type == WeightType::BF16) {
+      k.multiply_bf16(packed.data(), rows, cols, x.data(), out.data());
+    } else {
+      // Five equal vectors go through the loop for four and the loop for one.
+      const std::vector<QuantizedVector> vectors(5, {q.data(), scale.data(), sum.data()});
+      std::vector<float> five(static_cast<std::size_t>(5 * rows));
+      (type == WeightType::Q4 ? k.multiply_q4 : k.multiply_q8)(packed.data(), rows / 8, cols, vectors.data(), 5, five.data(), rows);
+      for (std::ptrdiff_t t = 0; t < 5; ++t) CHECK(std::equal(five.begin(), five.begin() + rows, five.begin() + t * rows));
+      std::copy_n(five.begin(), rows, out.begin());
+    }
     keep(out);
     // Compare with the plain definition.
     const auto w = unpack(type, packed, rows, cols);
@@ -175,7 +183,7 @@ static std::vector<float> run_all(const Kernels& k, unsigned seed) {
   const int n = 40, count = 16;
   const auto samples = random_vector(n * count);
   std::vector<float> gram(static_cast<std::size_t>(n * n));
-  k.add_gram(gram.data(), n, samples.data(), n, count, n, 1.0f);
+  k.add_gram(gram.data(), n, samples.data(), n, count, 0, n, 1.0f);
   for (int i = 0; i < n; ++i)
     for (int j = 0; j <= i; ++j) {
       double expected = 0;
@@ -199,11 +207,12 @@ static void calibration() {
       x[static_cast<std::size_t>(t * n + i)] = v;
     }
   std::vector<float> h(static_cast<std::size_t>(n * n));
-  k.add_gram(h.data(), n, x.data(), n, count, n, 1.0f);
+  k.add_gram(h.data(), n, x.data(), n, count, 0, n, 1.0f);
   const auto original = h;
   double trace = 0;
   for (int i = 0; i < n; ++i) trace += h[static_cast<std::size_t>(i * n + i)];
-  factorize(k, h.data(), n);
+  ThreadPool pool(2);
+  factorize(k, pool, h.data(), n);
   for (int i = 0; i < n; i += 7)
     for (int j = 0; j <= i; j += 3) {
       double sum = 0;
@@ -231,7 +240,7 @@ static void calibration() {
   CHECK(after < 0.5 * before);
 
   std::vector<float> broken(64 * 64, NAN);
-  CHECK(test::throws([&] { factorize(k, broken.data(), 64); }, "calibration failed"));
+  CHECK(test::throws([&] { factorize(k, pool, broken.data(), 64); }, "calibration failed"));
 }
 
 static void body() {

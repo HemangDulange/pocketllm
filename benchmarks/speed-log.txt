@@ -14,3 +14,13 @@
 135M-q4: prompt 210.6 tokens/s, generation 49.4 tokens/s, first token after 7.292 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 134.2 MB
 360M-q4: prompt 132.4 tokens/s, generation 30.6 tokens/s, first token after 0.967 s (128 prompt + 64 new tokens, median of 3, avx2 kernels), peak memory 250.4 MB
 360M-q4: prompt 91.4 tokens/s, generation 22.1 tokens/s, first token after 16.806 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels), peak memory 306.8 MB
+== each tile is read once for 4 prompt tokens, row by row
+135M-q4: prompt 483.4 tokens/s, generation 173.0 tokens/s, first token after 0.265 s (128 prompt + 64 new tokens, median of 3, avx2 kernels, 1 threads), peak memory 102.5 MB
+135M-q4: prompt 250.9 tokens/s, generation 53.5 tokens/s, first token after 6.122 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels, 1 threads), peak memory 134.2 MB
+360M-q4: prompt 179.4 tokens/s, generation 31.6 tokens/s, first token after 0.713 s (128 prompt + 64 new tokens, median of 3, avx2 kernels, 1 threads), peak memory 250.4 MB
+360M-q4: prompt 107.9 tokens/s, generation 22.7 tokens/s, first token after 14.237 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels, 1 threads), peak memory 306.8 MB
+== thread pool
+135M-q4: prompt 838.5 tokens/s, generation 311.4 tokens/s, first token after 0.153 s (128 prompt + 64 new tokens, median of 3, avx2 kernels, 2 threads), peak memory 102.5 MB
+135M-q4: prompt 425.2 tokens/s, generation 86.7 tokens/s, first token after 3.612 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels, 2 threads), peak memory 134.3 MB
+360M-q4: prompt 320.2 tokens/s, generation 57.9 tokens/s, first token after 0.400 s (128 prompt + 64 new tokens, median of 3, avx2 kernels, 2 threads), peak memory 250.4 MB
+360M-q4: prompt 198.9 tokens/s, generation 40.4 tokens/s, first token after 7.724 s (1536 prompt + 32 new tokens, median of 3, avx2 kernels, 2 threads), peak memory 306.8 MB

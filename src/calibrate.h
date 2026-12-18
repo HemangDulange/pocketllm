@@ -36,6 +36,7 @@ class Calibrator {
     std::vector<float> h;
   };
   const ModelFile& model_;
+  ThreadPool pool_;
   Engine engine_;
   std::vector<float> states_;  // [token][hidden]
   Gram attention_, output_, ffn_, down_;
@@ -44,7 +45,7 @@ class Calibrator {
 
 // Replaces the lower triangle of h (n x n, row by row) with M such that M^T M = h, after adding a
 // little to the diagonal. Throws Error if h is not a valid matrix of products.
-void factorize(const Kernels& k, float* h, int n);
+void factorize(const Kernels& k, ThreadPool& pool, float* h, int n);
 
 // Converts 8 rows of bfloat16 weights to q4 tiles, using the factor M of their inputs.
 void quantize_rows_calibrated(const Kernels& k, const std::uint16_t* bf16, int cols, const float* m, std::uint8_t* out);

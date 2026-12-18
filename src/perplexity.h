@@ -13,7 +13,7 @@ struct PerplexityResult {
 };
 
 // Reads `tokens` tokens of `ids` in separate windows and measures how well each next token was predicted.
-PerplexityResult measure_perplexity(const ModelFile& model, std::span<const std::int32_t> ids, int tokens, int window);
+PerplexityResult measure_perplexity(const ModelFile& model, std::span<const std::int32_t> ids, int tokens, int window, int threads);
 
 // -log(probability) that these logits give to `target`.
 double negative_log_likelihood(std::span<const float> logits, std::int32_t target);

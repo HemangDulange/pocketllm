@@ -48,6 +48,7 @@ add_library(pocketllm_core STATIC
   src/safetensors.cpp
   src/sampler.cpp
   src/speed.cpp
+  src/thread_pool.cpp
   src/tokenizer.cpp
 )
 target_include_directories(pocketllm_core PUBLIC src)
@@ -96,6 +97,7 @@ pllm_test(test_json unit)
 pllm_test(test_safetensors unit)
 pllm_test(test_kernels unit)
 pllm_test(test_sampler unit)
+pllm_test(test_thread_pool unit)
 pllm_test(test_tokenizer model)
 pllm_test(test_real_files model)
 pllm_test(test_model_file model)

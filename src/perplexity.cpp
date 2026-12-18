@@ -16,11 +16,12 @@ double negative_log_likelihood(std::span<const float> logits, std::int32_t targe
   return std::log(sum) + largest - logits[static_cast<std::size_t>(target)];
 }
 
-PerplexityResult measure_perplexity(const ModelFile& model, std::span<const std::int32_t> ids, int tokens, int window) {
+PerplexityResult measure_perplexity(const ModelFile& model, std::span<const std::int32_t> ids, int tokens, int window, int threads) {
   if (tokens < 2 || window < 2 || static_cast<std::size_t>(tokens) > ids.size()) throw Error("the text is too short for this perplexity test");
   EngineOptions options;
   options.context = window;
   options.logit_rows = options.batch;
+  options.threads = threads;
   Engine engine(model, options);
   const std::size_t vocab = static_cast<std::size_t>(model.config().vocab);
   double total = 0;

@@ -67,20 +67,30 @@ struct PortableLanes {
     return sum;
   }
 
-  // Exact integer products of the 8 rows of a tile with 32 vector entries.
-  static F q8_product(const std::uint8_t* tile, const std::int8_t* x, std::int32_t) {
-    std::int32_t acc[8] = {};
-    for (int g = 0; g < 8; ++g, tile += 32, x += 4)
-      for (int r = 0; r < 8; ++r)
-        for (int k = 0; k < 4; ++k) acc[r] += static_cast<std::int8_t>(tile[4 * r + k]) * x[k];
-    return make([&](int i) { return static_cast<float>(acc[i]); });
+  // Exact integer products of the 8 rows of a tile with 32 entries of each of kCount vectors.
+  template <int kCount>
+  static void q8_products(const std::uint8_t* tile, const std::int8_t* const* x, F* out) {
+    for (int t = 0; t < kCount; ++t) {
+      std::int32_t acc[8] = {};
+      for (int g = 0; g < 8; ++g)
+        for (int r = 0; r < 8; ++r)
+          for (int k = 0; k < 4; ++k) acc[r] += static_cast<std::int8_t>(tile[32 * g + 4 * r + k]) * x[t][4 * g + k];
+      out[t] = make([&](int i) { return static_cast<float>(acc[i]); });
+    }
   }
-  static F q4_product(const std::uint8_t* tile, const std::int8_t* x, std::int32_t x_sum) {
-    std::int32_t acc[8] = {};
-    for (int g = 0; g < 4; ++g, tile += 32, x += 4)
-      for (int r = 0; r < 8; ++r)
-        for (int k = 0; k < 4; ++k) acc[r] += (tile[4 * r + k] & 15) * x[k] + (tile[4 * r + k] >> 4) * x[16 + k];
-    return make([&](int i) { return static_cast<float>(acc[i] - 8 * x_sum); });
+  // `sums` holds the sum of the 32 entries of each vector, to make up for storing w + 8 instead of w.
+  template <int kCount>
+  static void q4_products(const std::uint8_t* tile, const std::int8_t* const* x, const std::int32_t* sums, F* out) {
+    for (int t = 0; t < kCount; ++t) {
+      std::int32_t acc[8] = {};
+      for (int g = 0; g < 4; ++g)
+        for (int r = 0; r < 8; ++r)
+          for (int k = 0; k < 4; ++k) {
+            const int both = tile[32 * g + 4 * r + k];
+            acc[r] += (both & 15) * x[t][4 * g + k] + (both >> 4) * x[t][16 + 4 * g + k];
+          }
+      out[t] = make([&](int i) { return static_cast<float>(acc[i] - 8 * sums[t]); });
+    }
   }
 };
 

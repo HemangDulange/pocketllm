@@ -42,17 +42,35 @@ struct KernelSet {
     }
   }
 
-  template <std::size_t kTile, F (*kProduct)(const std::uint8_t*, const std::int8_t*, std::int32_t)>
-  static void multiply_tiles(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector& x, float* out) {
-    const int blocks = cols / kTileCols;
-    for (int r = 0; r < tile_rows; ++r) {
-      F acc = V::zero();
-      for (int b = 0; b < blocks; ++b, tiles += kTile) {
-        const F weight_scale = V::load_f16(tiles);
-        const F product = kProduct(tiles + 16, x.q + b * kTileCols, x.sum[b]);
-        acc = V::add(acc, V::mul(V::mul(product, weight_scale), V::set1(x.scale[b])));
+  // Multiplies one row of tiles with kCount vectors at once, so that each tile is read and unpacked
+  // only once for all of them.
+  template <bool kQ4, int kCount>
+  static void multiply_tile_row(const std::uint8_t* tile, int cols, const QuantizedVector* x, float* out, int stride) {
+    F acc[kCount];
+    for (int t = 0; t < kCount; ++t) acc[t] = V::zero();
+    for (int b = 0; b < cols / kTileCols; ++b, tile += kQ4 ? kQ4Tile : kQ8Tile) {
+      const F weight_scale = V::load_f16(tile);
+      const std::int8_t* q[kCount];
+      for (int t = 0; t < kCount; ++t) q[t] = x[t].q + b * kTileCols;
+      F product[kCount];
+      if constexpr (kQ4) {
+        std::int32_t sums[kCount];
+        for (int t = 0; t < kCount; ++t) sums[t] = x[t].sum[b];
+        V::template q4_products<kCount>(tile + 16, q, sums, product);
+      } else {
+        V::template q8_products<kCount>(tile + 16, q, product);
       }
-      V::store(out + r * kTileRows, acc);
+      for (int t = 0; t < kCount; ++t) acc[t] = V::add(acc[t], V::mul(V::mul(product[t], weight_scale), V::set1(x[t].scale[b])));
+    }
+    for (int t = 0; t < kCount; ++t) V::store(out + t * stride, acc[t]);
+  }
+
+  template <bool kQ4>
+  static void multiply_tiles(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector* x, int count, float* out, int stride) {
+    for (int r = 0; r < tile_rows; ++r, tiles += static_cast<std::size_t>(cols / kTileCols) * (kQ4 ? kQ4Tile : kQ8Tile), out += kTileRows) {
+      int t = 0;
+      for (; t + 4 <= count; t += 4) multiply_tile_row<kQ4, 4>(tiles, cols, x + t, out + t * stride, stride);
+      for (; t < count; ++t) multiply_tile_row<kQ4, 1>(tiles, cols, x + t, out + t * stride, stride);
     }
   }
 
@@ -74,12 +92,12 @@ struct KernelSet {
     for (int i = 0; i < n; i += 8) V::store(x + i, V::add(V::load(x + i), V::mul(V::set1(a), V::load(y + i))));
   }
 
-  static void add_gram(float* h, int h_stride, const float* x, int x_stride, int count, int n, float sign) {
+  static void add_gram(float* h, int h_stride, const float* x, int x_stride, int count, int begin, int end, float sign) {
     constexpr int kColumns = 256;  // a strip of x this wide stays in the second-level cache
-    for (int j0 = 0; j0 < n; j0 += kColumns)
-      for (int i = j0; i < n; ++i) {
+    for (int j0 = 0; j0 < end; j0 += kColumns)
+      for (int i = begin > j0 ? begin : j0; i < end; ++i) {
         float* row = h + static_cast<std::ptrdiff_t>(i) * h_stride;
-        const int end = i < j0 + kColumns ? i + 1 : j0 + kColumns;
+        const int stop = i < j0 + kColumns ? i + 1 : j0 + kColumns;
         for (int t = 0; t < count; t += 8) {
           const float* rows[8];
           F factor[8];
@@ -87,7 +105,7 @@ struct KernelSet {
             rows[k] = x + static_cast<std::ptrdiff_t>(t + k) * x_stride;
             factor[k] = V::set1(sign * rows[k][i]);
           }
-          for (int j = j0; j < end; j += 8) {
+          for (int j = j0; j < stop; j += 8) {
             F acc = V::load(row + j);
             for (int k = 0; k < 8; ++k) acc = V::add(acc, V::mul(factor[k], V::load(rows[k] + j)));
             V::store(row + j, acc);
@@ -186,7 +204,7 @@ struct KernelSet {
   }
 
   static constexpr Kernels table(const char* name) {
-    return {name,     quantize, multiply_tiles<kQ4Tile, V::q4_product>, multiply_tiles<kQ8Tile, V::q8_product>, multiply_bf16,
+    return {name,     quantize, multiply_tiles<true>, multiply_tiles<false>, multiply_bf16,
             rms_norm, add,      silu_multiply, rotate, to_half, attend, dot, add_scaled, add_gram};
   }
 };

@@ -34,6 +34,7 @@ static void body() {
   std::vector<const ModelFile*> pointers;
   for (const char* name : mode->models) pointers.push_back(files.emplace_back(std::make_unique<ModelFile>(test::models_dir + "/" + name + ".pllm")).get());
   EngineOptions options;
+  options.threads = 6;  // as on the target laptop
   options.logit_rows = mode->models.size() > 1 ? 9 : 1;  // speculative decoding looks at several tokens at once
   options = fit_to_memory(pointers, options, mode->limit_mb * kMegabyte);
   std::printf("%s", describe_memory(pointers, options, mode->limit_mb * kMegabyte).c_str());

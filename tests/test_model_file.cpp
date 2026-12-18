@@ -25,7 +25,7 @@ static void body() {
 
     // The converted model still computes nearly the same as the float reference.
     FloatModel reference(tiny.dir, 64);
-    Engine engine(file, {.context = 64, .batch = 8, .logit_rows = 1});
+    Engine engine(file, {.context = 64, .batch = 8, .logit_rows = 1, .threads = 1});
     std::vector<std::int32_t> tokens;
     for (int i = 0; i < 40; ++i) tokens.push_back(i * 997 % 49152);
     const auto expected = reference.forward(tokens);

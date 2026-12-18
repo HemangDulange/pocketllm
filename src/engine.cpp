@@ -15,8 +15,11 @@ std::size_t z(int v) { return static_cast<std::size_t>(v); }
 void check_options(const ModelConfig& c, const EngineOptions& o) {
   if (o.context < 1 || o.context > c.max_context) throw Error("context must be between 1 and " + std::to_string(c.max_context) + " tokens");
   if (o.batch < 1 || o.batch > 1024) throw Error("batch must be between 1 and 1024");
+  if (o.threads < 1 || o.threads > 64) throw Error("the number of threads must be between 1 and 64");
   if (o.logit_rows < 1 || o.logit_rows > 1024) throw Error("logit_rows must be between 1 and 1024");
 }
+
+std::size_t scores_per_thread(const ModelConfig& c, const EngineOptions& o) { return z(c.heads / c.kv_heads) * ((z(o.context) + 7) / 8 * 8); }
 
 // Adds the time until the end of the scope to one field of the profile, if there is one.
 class Timer {
@@ -58,7 +61,8 @@ Engine::Buffers Engine::allocate(Arena& a, const ModelConfig& c, const EngineOpt
   b.quantized = a.take<std::int8_t>(n * widest);
   b.scales = a.take<float>(n * widest / kTileCols);
   b.sums = a.take<std::int32_t>(n * widest / kTileCols);
-  b.scores = a.take<float>(z(c.heads / c.kv_heads) * (z(o.context) + 7) / 8 * 8);
+  b.vectors = a.take<QuantizedVector>(n);
+  b.scores = a.take<float>(z(o.threads) * scores_per_thread(c, o));
   b.logits = a.take<float>(z(o.logit_rows) * z(c.vocab));
   return b;
 }
@@ -74,7 +78,7 @@ MemoryPlan Engine::plan(const ModelFile& model, const EngineOptions& options) {
 }
 
 Engine::Engine(const ModelFile& model, const EngineOptions& options, const Kernels& kernels)
-    : model_(model), config_(model.config()), options_(options), kernels_(kernels), arena_([&] {
+    : model_(model), config_(model.config()), options_(options), kernels_(kernels), pool_(options.threads), arena_([&] {
         const MemoryPlan p = plan(model, options);
         return p.cache + p.work;
       }()) {
@@ -108,49 +112,83 @@ void Engine::run_layer(int layer, std::span<float> states, int position, const C
   position_ = 0;
 }
 
-Engine::Input Engine::prepare(const Matrix& m, const float* x, int count) {
-  if (capture_) (*capture_)(m, x, count);
-  if (m.type == WeightType::Q8 || m.type == WeightType::Q4) {
-    const std::size_t blocks = z(m.cols / kTileCols);
-    for (std::size_t t = 0; t < z(count); ++t)
-      kernels_.quantize(x + t * z(m.cols), m.cols, &b_.quantized[t * z(m.cols)], &b_.scales[t * blocks], &b_.sums[t * blocks]);
-  }
-  return {x, count, m.cols};
+void Engine::normalize(const float* weight, int n) {
+  const Timer timer(profile, &Profile::norm);
+  const int h = config_.hidden;
+  pool_.run(n, [&](int t, int) { kernels_.rms_norm(&b_.x[z(t) * z(h)], weight, config_.norm_eps, h, &b_.normed[z(t) * z(h)]); });
 }
 
-void Engine::multiply(const Matrix& m, const Input& in, float* out) {
-  if (m.type == WeightType::BF16) {
-    for (int t = 0; t < in.count; ++t) kernels_.multiply_bf16(m.data, m.rows, m.cols, in.x + t * m.cols, out + z(t) * z(m.rows));
-    return;
+void Engine::add_to_states(const float* y, int n) {
+  const int h = config_.hidden;
+  for (int t = 0; t < n; ++t) kernels_.add(&b_.x[z(t) * z(h)], y + z(t) * z(h), h);
+}
+
+void Engine::multiply(std::span<const Product> products, const float* x, int count, bool activation) {
+  const Matrix& first = *products[0].matrix;
+  const int cols = first.cols;
+  if (capture_) (*capture_)(first, x, count);
+  if (first.type != WeightType::BF16) {
+    const std::size_t blocks = z(cols / kTileCols);
+    pool_.run(count, [&](int t, int) {
+      std::int8_t* q = &b_.quantized[z(t) * z(cols)];
+      float* scale = &b_.scales[z(t) * blocks];
+      std::int32_t* sum = &b_.sums[z(t) * blocks];
+      kernels_.quantize(x + z(t) * z(cols), cols, q, scale, sum);
+      b_.vectors[z(t)] = {q, scale, sum};
+    });
   }
-  const auto kernel = m.type == WeightType::Q4 ? kernels_.multiply_q4 : kernels_.multiply_q8;
-  const std::size_t blocks = z(m.cols / kTileCols);
-  for (std::size_t t = 0; t < z(in.count); ++t) {
-    const QuantizedVector v{&b_.quantized[t * z(m.cols)], &b_.scales[t * blocks], &b_.sums[t * blocks]};
-    kernel(m.data, m.rows / kTileRows, m.cols, v, out + t * z(m.rows));
-  }
+
+  // Split the rows of all matrices into parts. Several parts per thread even out differences, but
+  // a part should not be so small that handing it out costs more than computing it.
+  int total = 0;
+  for (const Product& p : products) total += p.matrix->rows / kTileRows;
+  if (activation) total = first.rows / kTileRows;
+  const int part = std::max(4, (total + pool_.size() * 4 - 1) / (pool_.size() * 4));
+  auto multiply_rows = [&](const Product& p, int begin, int end) {
+    const Matrix& m = *p.matrix;
+    const std::uint8_t* rows = m.data + matrix_bytes(m.type, begin * kTileRows, cols);
+    float* out = p.out + begin * kTileRows;
+    if (m.type == WeightType::BF16) {
+      for (int t = 0; t < count; ++t) kernels_.multiply_bf16(rows, (end - begin) * kTileRows, cols, x + z(t) * z(cols), out + z(t) * z(m.rows));
+      return;
+    }
+    (m.type == WeightType::Q4 ? kernels_.multiply_q4 : kernels_.multiply_q8)(rows, end - begin, cols, b_.vectors.data(), count, out, m.rows);
+  };
+  pool_.run((total + part - 1) / part, [&](int task, int) {
+    int begin = task * part, end = std::min(total, begin + part);
+    if (activation) {
+      multiply_rows(products[0], begin, end);
+      multiply_rows(products[1], begin, end);
+      for (std::size_t t = 0; t < z(count); ++t) {
+        const std::size_t at = t * z(first.rows) + z(begin * kTileRows);
+        kernels_.silu_multiply(products[0].out + at, products[1].out + at, (end - begin) * kTileRows);
+      }
+      return;
+    }
+    for (const Product& p : products) {
+      const int rows = p.matrix->rows / kTileRows;
+      if (begin < rows && end > 0) multiply_rows(p, std::max(begin, 0), std::min(end, rows));
+      begin -= rows;
+      end -= rows;
+    }
+  });
 }
 
 void Engine::attention(const LayerWeights& w, int layer, int n) {
   const std::size_t h = z(config_.hidden), kv = z(config_.kv_dim()), d = z(config_.head_dim()), context = z(options_.context);
-  {
-    const Timer timer(profile, &Profile::norm);
-    for (std::size_t t = 0; t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], w.attn_norm, config_.norm_eps, config_.hidden, &b_.normed[t * h]);
-  }
+  normalize(w.attn_norm, n);
   {
     const Timer timer(profile, &Profile::attention_matrices);
-    const Input in = prepare(w.q, b_.normed.data(), n);
-    multiply(w.q, in, b_.q.data());
-    multiply(w.k, in, b_.k.data());
-    multiply(w.v, in, b_.v.data());
+    const Product products[] = {{&w.q, b_.q.data()}, {&w.k, b_.k.data()}, {&w.v, b_.v.data()}};
+    multiply(products, b_.normed.data(), n);
   }
 
   const std::size_t layer_start = z(layer) * kv * context;
-  const int half = config_.head_dim() / 2;
   {
     const Timer timer(profile, &Profile::cache);
-    for (std::size_t t = 0; t < z(n); ++t) {
-      const std::size_t pos = z(position_) + t;
+    const int half = config_.head_dim() / 2;
+    pool_.run(n, [&](int token, int) {
+      const std::size_t t = z(token), pos = z(position_) + t;
       const float* cos = &b_.cos[pos * z(half)];
       const float* sin = &b_.sin[pos * z(half)];
       for (std::size_t i = 0; i < z(config_.heads); ++i) kernels_.rotate(&b_.q[t * h + i * d], cos, sin, half);
@@ -160,46 +198,40 @@ void Engine::attention(const LayerWeights& w, int layer, int n) {
         kernels_.to_half(&b_.k[t * kv + i * d], &b_.keys[cell], config_.head_dim());
         kernels_.to_half(&b_.v[t * kv + i * d], &b_.values[cell], config_.head_dim());
       }
-    }
+    });
   }
 
-  const int share = config_.heads / config_.kv_heads;
   {
     const Timer timer(profile, &Profile::attend);
-    // One head for all tokens, then the next head: the history of a head then stays in the cache.
-    for (std::size_t i = 0; i < z(config_.kv_heads); ++i)
-      for (std::size_t t = 0; t < z(n); ++t) {
-        const std::size_t history = layer_start + i * context * d, group = t * h + i * z(share) * d;
-        kernels_.attend({&b_.keys[history], &b_.values[history], position_ + static_cast<int>(t) + 1, config_.head_dim(), share, &b_.q[group], &b_.mixed[group], b_.scores.data()});
+    const int share = config_.heads / config_.kv_heads;
+    // One head for up to 8 tokens, then the next: the history of a head then stays in the cache.
+    constexpr int kTokens = 8;
+    const int groups = (n + kTokens - 1) / kTokens;
+    pool_.run(config_.kv_heads * groups, [&](int task, int thread) {
+      const std::size_t i = z(task / groups), history = layer_start + i * context * d;
+      const int begin = task % groups * kTokens;
+      for (int t = begin; t < std::min(n, begin + kTokens); ++t) {
+        const std::size_t group = z(t) * h + i * z(share) * d;
+        kernels_.attend({&b_.keys[history], &b_.values[history], position_ + t + 1, config_.head_dim(), share, &b_.q[group], &b_.mixed[group],
+                         &b_.scores[z(thread) * scores_per_thread(config_, options_)]});
       }
+    });
   }
 
   const Timer timer(profile, &Profile::attention_matrices);
-  const Input mixed = prepare(w.o, b_.mixed.data(), n);
-  multiply(w.o, mixed, b_.normed.data());
-  kernels_.add(b_.x.data(), b_.normed.data(), n * config_.hidden);
+  const Product out[] = {{&w.o, b_.normed.data()}};
+  multiply(out, b_.mixed.data(), n);
+  add_to_states(b_.normed.data(), n);
 }
 
 void Engine::feed_forward(const LayerWeights& w, int n) {
-  const std::size_t h = z(config_.hidden);
-  {
-    const Timer timer(profile, &Profile::norm);
-    for (std::size_t t = 0; t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], w.ffn_norm, config_.norm_eps, config_.hidden, &b_.normed[t * h]);
-  }
-  {
-    const Timer timer(profile, &Profile::ffn_matrices);
-    const Input in = prepare(w.gate, b_.normed.data(), n);
-    multiply(w.gate, in, b_.gate.data());
-    multiply(w.up, in, b_.up.data());
-  }
-  {
-    const Timer timer(profile, &Profile::activation);
-    kernels_.silu_multiply(b_.gate.data(), b_.up.data(), n * config_.intermediate);
-  }
+  normalize(w.ffn_norm, n);
   const Timer timer(profile, &Profile::ffn_matrices);
-  const Input up = prepare(w.down, b_.up.data(), n);
-  multiply(w.down, up, b_.normed.data());
-  kernels_.add(b_.x.data(), b_.normed.data(), n * config_.hidden);
+  const Product in[] = {{&w.gate, b_.gate.data()}, {&w.up, b_.up.data()}};
+  multiply(in, b_.normed.data(), n, true);
+  const Product out[] = {{&w.down, b_.normed.data()}};
+  multiply(out, b_.up.data(), n);
+  add_to_states(b_.normed.data(), n);
 }
 
 void Engine::run_batch(std::span<const std::int32_t> tokens) {
@@ -234,8 +266,8 @@ std::span<const float> Engine::forward(std::span<const std::int32_t> tokens, Log
     const Timer timer(profile, &Profile::logits);
     const std::size_t first = want == Logits::All ? 0 : n - 1;
     for (std::size_t t = first; t < n; ++t) kernels_.rms_norm(&b_.x[t * h], model_.final_norm(), config_.norm_eps, config_.hidden, &b_.normed[(t - first) * h]);
-    const Input in = prepare(model_.embedding(), b_.normed.data(), static_cast<int>(n - first));
-    multiply(model_.embedding(), in, &b_.logits[rows * vocab]);
+    const Product out[] = {{&model_.embedding(), &b_.logits[rows * vocab]}};
+    multiply(out, b_.normed.data(), static_cast<int>(n - first));
     rows += n - first;
   }
   return b_.logits.first(rows * vocab);

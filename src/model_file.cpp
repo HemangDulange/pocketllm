@@ -106,6 +106,8 @@ void check_engine_sizes(const ModelConfig& c) {
     throw Error("model sizes do not fit this engine (hidden sizes must be multiples of 32, head size a multiple of 16 up to 256)");
 }
 
+std::size_t z(int v) { return static_cast<std::size_t>(v); }
+
 std::uint64_t align_up(std::uint64_t v) { return (v + kAlign - 1) / kAlign * kAlign; }
 
 template <class T>
@@ -286,6 +288,7 @@ void convert_model(const std::string& hf_dir, const std::string& out_path, Model
     std::vector<TableRow> table(wanted.size());
     std::uint64_t position = align_up(h.table_offset + table.size() * sizeof(TableRow));
     write(std::vector<std::uint8_t>(position));
+    ThreadPool pool(format == ModelFormat::Q4 ? ThreadPool::default_size() : 1);
     std::vector<std::uint8_t> packed;
     std::vector<std::uint16_t> rows;
     for (std::size_t i = 0; i < wanted.size(); ++i) {
@@ -301,11 +304,14 @@ void convert_model(const std::string& hf_dir, const std::string& out_path, Model
       const int step = w.norm ? 1 : kTileRows;
       const std::size_t source_step = static_cast<std::size_t>(step) * static_cast<std::size_t>(w.cols) * 2;
       const std::size_t packed_step = matrix_bytes(type, step, w.cols);
-      rows.resize(source_step / 2);
-      packed.resize(packed_step);
-      for (int r = 0; r < w.rows; r += step) {
-        const std::size_t offset = static_cast<std::size_t>(r / step) * source_step;
-        std::memcpy(rows.data(), source.bytes(t).data() + offset, source_step);
+      // Calibrated rounding is slow, so there the threads work on many rows at a time.
+      const int batch = factor ? 8 * pool.size() : 1;
+      rows.resize(z(batch) * source_step / 2);
+      packed.resize(z(batch) * packed_step);
+      for (int r = 0; r < w.rows; r += step * batch) {
+        const int steps = std::min(batch, (w.rows - r) / step);
+        const std::size_t offset = z(r / step) * source_step;
+        std::memcpy(rows.data(), source.bytes(t).data() + offset, z(steps) * source_step);
         if (type == WeightType::F32) {
           for (std::size_t k = 0; k < rows.size(); ++k) {
             const float v = from_bf16(rows[k]);
@@ -314,12 +320,15 @@ void convert_model(const std::string& hf_dir, const std::string& out_path, Model
         } else if (type == WeightType::BF16) {
           std::memcpy(packed.data(), rows.data(), source_step);
         } else if (factor) {
-          quantize_rows_calibrated(best_kernels(), rows.data(), w.cols, factor, packed.data());
+          pool.run(steps, [&](int i, int) {
+            quantize_rows_calibrated(best_kernels(), &rows[z(i) * source_step / 2], w.cols, factor, &packed[z(i) * packed_step]);
+          });
         } else {
           quantize_rows(type, rows.data(), w.cols, packed.data());
         }
-        sum.add(packed);
-        write(packed);
+        const auto done = std::span(packed).first(z(steps) * packed_step);
+        sum.add(done);
+        write(done);
         if (r % 1024 == 0) source.file().drop_pages(t.offset, offset);
       }
       source.file().drop_pages(t.offset, t.size);

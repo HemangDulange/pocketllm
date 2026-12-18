@@ -44,6 +44,8 @@ struct MemoryOptions {
     const int max_ram = args.integer("--max-ram", 700);
     if (max_ram < 1) throw Error("--max-ram needs a positive number of megabytes");
     limit = static_cast<std::size_t>(max_ram) * kMegabyte;
+    wanted.threads = args.integer("--threads", ThreadPool::default_size());
+    wanted.batch = args.integer("--batch", wanted.batch);
   }
 };
 
@@ -60,12 +62,13 @@ EngineOptions plan_memory(const MemoryOptions& memory, std::span<const ModelFile
 int perplexity_command(const std::string& text, Args& args) {
   const int tokens = args.integer("--tokens", 16384);
   const int window = args.integer("--window", 1024);
+  const int threads = args.integer("--threads", ThreadPool::default_size());
   const std::string path = args.positional("model file");
   args.done();
   const ModelFile model(path);
   const Tokenizer tokenizer = model.tokenizer();
   const std::vector<std::int32_t> ids = tokenizer.encode(MappedFile(text).text());
-  const PerplexityResult r = measure_perplexity(model, ids, tokens, window);
+  const PerplexityResult r = measure_perplexity(model, ids, tokens, window, threads);
   std::printf("%s perplexity %.4f over %d tokens, %.1f tokens/s, peak memory %s\n", format_name(model.format()), r.perplexity, r.tokens, r.tokens_per_second,
               megabytes(peak_memory()).c_str());
   return 0;
@@ -87,12 +90,12 @@ int bench_command(Args& args) {
   Profile times;
   if (profile) engine.profile = &times;
   const SpeedResult r = measure_speed(engine, prompt, generate, runs);
-  std::printf("prompt %.1f tokens/s, generation %.1f tokens/s, first token after %.3f s (%d prompt + %d new tokens, median of %d, %s kernels), peak memory %s\n", r.prompt,
-              r.generation, r.first_token, prompt, generate, runs, best_kernels().name, megabytes(peak_memory()).c_str());
+  std::printf("prompt %.1f tokens/s, generation %.1f tokens/s, first token after %.3f s (%d prompt + %d new tokens, median of %d, %s kernels, %d threads), peak memory %s\n", r.prompt,
+              r.generation, r.first_token, prompt, generate, runs, best_kernels().name, memory.wanted.threads, megabytes(peak_memory()).c_str());
   if (profile) {
     const std::pair<const char*, double> parts[] = {
         {"token lookup", times.embed},     {"normalization", times.norm},        {"attention matrices", times.attention_matrices}, {"cache and rotation", times.cache},
-        {"attention scores", times.attend}, {"feed-forward matrices", times.ffn_matrices}, {"activation", times.activation},       {"output layer", times.logits}};
+        {"attention scores", times.attend}, {"feed-forward matrices", times.ffn_matrices}, {"output layer", times.logits}};
     double total = 0;
     for (const auto& [name, s] : parts) total += s;
     for (const auto& [name, s] : parts) std::printf("  %-24s %5.1f%%\n", name, 100 * s / total);
@@ -141,10 +144,11 @@ int chat_command(Args& args) {
 constexpr const char* kUsage =
     "usage:\n"
     "  pocketllm chat [--max-ram MB] [--context TOKENS] [--system TEXT] [--temperature T] [--top-k K] [--top-p P]\n"
-    "                 [--max-tokens N] [--seed N] MODEL.pllm\n"
+    "                 [--max-tokens N] [--seed N] [--threads N] MODEL.pllm\n"
     "  pocketllm convert [--format q4|q8|float] MODEL_FOLDER OUTPUT.pllm\n"
-    "  pocketllm bench [--prompt N] [--generate N] [--runs N] [--profile] [--max-ram MB] [--context TOKENS] MODEL.pllm\n"
-    "  pocketllm bench --perplexity TEXT_FILE [--tokens N] [--window N] MODEL.pllm\n";
+    "  pocketllm bench [--prompt N] [--generate N] [--runs N] [--profile] [--threads N] [--batch N] [--max-ram MB]\n"
+    "                  [--context TOKENS] MODEL.pllm\n"
+    "  pocketllm bench --perplexity TEXT_FILE [--tokens N] [--window N] [--threads N] MODEL.pllm\n";
 
 }  // namespace
 

@@ -25,7 +25,7 @@ static std::string model_path(const char* format) { return test::models_dir + "/
 // With the original weights, only the half-precision cache and the order of sums differ from transformers.
 static void matches_transformers() {
   const ModelFile file(model_path("float"));
-  Engine engine(file, {.context = 2048, .batch = 32, .logit_rows = 1});
+  Engine engine(file, {.context = 2048, .batch = 32, .logit_rows = 1, .threads = 2});
   const test::ModelReference ref("135M");
   double worst = 0;
   int steps = 0, agree = 0;
@@ -49,24 +49,29 @@ static void matches_transformers() {
 static void feeding_does_not_matter(const ModelFile& file, const Ids& tokens) {
   const std::size_t vocab = static_cast<std::size_t>(file.config().vocab);
   const int n = static_cast<int>(tokens.size());
-  Engine one(file, {.context = n, .batch = 1, .logit_rows = 1});
+  Engine one(file, {.context = n, .batch = 1, .logit_rows = 1, .threads = 1});
   std::vector<float> expected;
   for (const std::int32_t id : tokens) {
     const auto l = one.forward({&id, 1}, Logits::Last);
     expected.insert(expected.end(), l.begin(), l.end());
   }
   for (const int batch : {2, 7, 32, 64}) {
-    Engine engine(file, {.context = n + 100, .batch = batch, .logit_rows = n});
+    Engine engine(file, {.context = n + 100, .batch = batch, .logit_rows = n, .threads = 1});
     const auto all = engine.forward(tokens, Logits::All);
     CHECK_MSG(std::equal(all.begin(), all.end(), expected.begin(), expected.end()), "batch " + std::to_string(batch));
     engine.truncate(n / 2);
     const auto last = engine.forward(std::span(tokens).subspan(tokens.size() / 2), Logits::Last);
     CHECK(std::equal(last.begin(), last.end(), expected.end() - static_cast<std::ptrdiff_t>(vocab)));
   }
+  for (const int threads : {2, 3, 8}) {
+    Engine engine(file, {.context = n, .batch = 32, .logit_rows = n, .threads = threads});
+    const auto all = engine.forward(tokens, Logits::All);
+    CHECK_MSG(std::equal(all.begin(), all.end(), expected.begin(), expected.end()), std::to_string(threads) + " threads");
+  }
 }
 
 static void no_allocations(const ModelFile& file, const Ids& tokens) {
-  Engine engine(file, {.context = 512, .batch = 32, .logit_rows = 1});
+  Engine engine(file, {.context = 512, .batch = 32, .logit_rows = 1, .threads = 3});
   Sampler sampler(file.config().vocab, 1);
   auto logits = engine.forward(tokens, Logits::Last);
   const long before = allocations;
@@ -80,7 +85,7 @@ static void no_allocations(const ModelFile& file, const Ids& tokens) {
 }
 
 static void errors(const ModelFile& file) {
-  Engine engine(file, {.context = 8, .batch = 4, .logit_rows = 2});
+  Engine engine(file, {.context = 8, .batch = 4, .logit_rows = 2, .threads = 1});
   CHECK(test::throws([&] { engine.forward({}, Logits::Last); }));
   CHECK(test::throws([&] { engine.forward(Ids(9, 5), Logits::Last); }, "context is full"));
   CHECK(test::throws([&] { engine.forward(Ids{-1}, Logits::Last); }, "vocabulary"));
@@ -104,7 +109,7 @@ static void fits_memory(const ModelFile& file) {
 }
 
 static void long_conversation(const ModelFile& file, const Tokenizer& tokenizer) {
-  Engine engine(file, {.context = 256, .batch = 32, .logit_rows = 1});
+  Engine engine(file, {.context = 256, .batch = 32, .logit_rows = 1, .threads = 2});
   Chat chat(engine, tokenizer, 1);
   std::vector<ChatMessage> messages{{"system", "You are Zork, the talking toaster."}};
   const std::string start = tokenizer.decode(tokenizer.encode_chat(messages, false));

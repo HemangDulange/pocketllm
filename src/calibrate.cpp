@@ -10,6 +10,12 @@
 namespace pllm {
 namespace {
 
+// add_gram for all rows, split up between the threads.
+void add_gram(const Kernels& k, ThreadPool& pool, float* h, int n, const float* x, int count, int rows, float sign) {
+  constexpr int kRows = 64;
+  pool.run((rows + kRows - 1) / kRows, [&](int task, int) { k.add_gram(h, n, x, n, count, task * kRows, std::min(rows, (task + 1) * kRows), sign); });
+}
+
 std::size_t z(int v) { return static_cast<std::size_t>(v); }
 int round_up_8(int n) { return (n + 7) / 8 * 8; }
 
@@ -32,7 +38,7 @@ float round_block(const float* w, const float* left, const float m[kTileCols][kT
 }  // namespace
 
 Calibrator::Calibrator(const ModelFile& model, std::span<const std::int32_t> tokens)
-    : model_(model), engine_(model, EngineOptions{kWindow, kBatch, 1}) {
+    : model_(model), pool_(ThreadPool::default_size()), engine_(model, EngineOptions{kWindow, kBatch, 1, ThreadPool::default_size()}) {
   const int hidden = model.config().hidden;
   const std::size_t count = tokens.size() / z(kWindow) * z(kWindow);
   if (count == 0) throw Error("the calibration text is too short");
@@ -51,12 +57,12 @@ void Calibrator::next_layer() {
   const LayerWeights& w = model_.layers()[z(layer_)];
   const Engine::Capture capture = [&](const Matrix& m, const float* x, int count) {
     Gram& g = &m == &w.q ? attention_ : &m == &w.o ? output_ : &m == &w.gate ? ffn_ : down_;
-    k.add_gram(g.h.data(), g.size, x, g.size, count, g.size, 1.0f);
+    add_gram(k, pool_, g.h.data(), g.size, x, count, g.size, 1.0f);
   };
   const std::size_t step = z(kBatch) * z(model_.config().hidden);
   for (std::size_t i = 0, position = 0; i < states_.size(); i += step, position = (position + z(kBatch)) % z(kWindow))
     engine_.run_layer(layer_, std::span(states_).subspan(i, step), static_cast<int>(position), capture);
-  for (Gram* g : {&attention_, &output_, &ffn_, &down_}) factorize(k, g->h.data(), g->size);
+  for (Gram* g : {&attention_, &output_, &ffn_, &down_}) factorize(k, pool_, g->h.data(), g->size);
   model_.drop_pages();
 }
 
@@ -68,7 +74,7 @@ const float* Calibrator::factor(std::string_view matrix) const {
   throw Error("no calibration data for matrix " + std::string(matrix));
 }
 
-void factorize(const Kernels& k, float* h, int n) {
+void factorize(const Kernels& k, ThreadPool& pool, float* h, int n) {
   auto row = [&](int i) { return h + z(i) * z(n); };
   // Inputs that (almost) never occur would allow absurdly large errors; this keeps them in check.
   double trace = 0;
@@ -86,7 +92,7 @@ void factorize(const Kernels& k, float* h, int n) {
       for (int i = 0; i <= j; ++i) row(j)[i] *= inverse;
       for (int i = begin; i < j; ++i) k.add_scaled(row(i), -row(j)[i], row(j), round_up_8(i + 1));
     }
-    k.add_gram(h, n, row(begin), n, end - begin, begin, -1.0f);
+    add_gram(k, pool, h, n, row(begin), end - begin, begin, -1.0f);
     end = begin;
   }
 }

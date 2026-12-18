@@ -10,6 +10,7 @@
 #include "kernels.h"
 #include "memory.h"
 #include "model_file.h"
+#include "thread_pool.h"
 
 namespace pllm {
 
@@ -17,13 +18,14 @@ struct EngineOptions {
   int context = 2048;  // how many tokens the model can look back on
   int batch = 32;      // how many prompt tokens are processed together
   int logit_rows = 1;  // largest number of rows for Logits::All
+  int threads = 1;     // has no influence on the results
 };
 
 enum class Logits { None, Last, All };
 
 // Where the time goes, in seconds. Filled in when Engine::profile is set.
 struct Profile {
-  double embed = 0, norm = 0, attention_matrices = 0, cache = 0, attend = 0, ffn_matrices = 0, activation = 0, logits = 0;
+  double embed = 0, norm = 0, attention_matrices = 0, cache = 0, attend = 0, ffn_matrices = 0, logits = 0;
 };
 
 struct MemoryPlan {
@@ -72,18 +74,22 @@ class Engine {
     std::span<std::int8_t> quantized;            // [token][intermediate or hidden]
     std::span<float> scales;                     // [token][blocks]
     std::span<std::int32_t> sums;                // [token][blocks]
-    std::span<float> scores;                     // [queries per kv head][context]
+    std::span<QuantizedVector> vectors;          // [token]
+    std::span<float> scores;                     // [thread][queries per kv head][context]
     std::span<float> logits;                     // [row][vocabulary]
   };
   static Buffers allocate(Arena& arena, const ModelConfig& c, const EngineOptions& o, std::size_t* cache_bytes = nullptr);
 
-  // A batch of vectors that is about to be multiplied with one or more matrices.
-  struct Input {
-    const float* x;
-    int count, cols;
+  // Multiplies `count` vectors with one or more matrices of the same width. If `activation` is set,
+  // the second output is multiplied with the SiLU of the first one.
+  struct Product {
+    const Matrix* matrix;
+    float* out;
   };
-  Input prepare(const Matrix& m, const float* x, int count);
-  void multiply(const Matrix& m, const Input& in, float* out);
+  void multiply(std::span<const Product> products, const float* x, int count, bool activation = false);
+  // Normalizes the hidden states of n tokens into b_.normed.
+  void normalize(const float* weight, int n);
+  void add_to_states(const float* y, int n);
 
   void run_batch(std::span<const std::int32_t> tokens);
   void attention(const LayerWeights& w, int layer, int n);
@@ -93,6 +99,7 @@ class Engine {
   const ModelConfig config_;
   const EngineOptions options_;
   const Kernels& kernels_;
+  ThreadPool pool_;
   Arena arena_;
   Buffers b_;
   int position_ = 0;

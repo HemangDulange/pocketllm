@@ -36,9 +36,10 @@ struct Kernels {
   const char* name;
 
   void (*quantize)(const float* x, int cols, std::int8_t* q, float* scale, std::int32_t* sum);
-  // out[0 .. 8 * tile_rows) = matrix rows times vector.
-  void (*multiply_q4)(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector& x, float* out);
-  void (*multiply_q8)(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector& x, float* out);
+  // Multiplies some rows of tiles with `count` vectors. The result for vector t goes to
+  // out[t * stride .. t * stride + 8 * tile_rows).
+  void (*multiply_q4)(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector* x, int count, float* out, int stride);
+  void (*multiply_q8)(const std::uint8_t* tiles, int tile_rows, int cols, const QuantizedVector* x, int count, float* out, int stride);
   void (*multiply_bf16)(const std::uint8_t* rows, int row_count, int cols, const float* x, float* out);
 
   void (*rms_norm)(const float* x, const float* weight, float eps, int n, float* out);
@@ -51,9 +52,9 @@ struct Kernels {
   // Used by the converter.
   float (*dot)(const float* a, const float* b, int n);
   void (*add_scaled)(float* x, float a, const float* y, int n);  // x += a * y
-  // h += sign * transpose(x) * x for a count x n matrix x (count a multiple of 8). Only the lower
-  // triangle of h is meaningful afterwards.
-  void (*add_gram)(float* h, int h_stride, const float* x, int x_stride, int count, int n, float sign);
+  // Adds sign * transpose(x) * x to the rows [begin, end) of h, where x has `count` rows (a multiple
+  // of 8). Only the lower triangle of h is meaningful afterwards.
+  void (*add_gram)(float* h, int h_stride, const float* x, int x_stride, int count, int begin, int end, float sign);
 };
 
 const Kernels& portable_kernels();

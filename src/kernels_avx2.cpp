@@ -71,30 +71,41 @@ struct Avx2Lanes {
     return _mm256_set1_epi32(four);
   }
 
-  static F q8_product(const std::uint8_t* tile, const std::int8_t* x, std::int32_t) {
-    __m256i acc = _mm256_setzero_si256();
+  template <int kCount>
+  static void q8_products(const std::uint8_t* tile, const std::int8_t* const* x, F* out) {
+    __m256i acc[kCount];
+    for (int t = 0; t < kCount; ++t) acc[t] = _mm256_setzero_si256();
     for (int g = 0; g < 8; ++g) {
       const __m256i w = load_tile(tile, g);
-      // maddubs wants one unsigned factor: use |w| and move the sign over to x. 2 * 127 * 127 fits 16 bits.
-      const __m256i pairs = _mm256_maddubs_epi16(_mm256_abs_epi8(w), _mm256_sign_epi8(repeat4(x, g), w));
-      acc = _mm256_add_epi32(acc, _mm256_madd_epi16(pairs, _mm256_set1_epi16(1)));
+      const __m256i size = _mm256_abs_epi8(w);
+      for (int t = 0; t < kCount; ++t) {
+        // maddubs wants one unsigned factor: use |w| and move the sign over to x. 2 * 127 * 127 fits 16 bits.
+        const __m256i pairs = _mm256_maddubs_epi16(size, _mm256_sign_epi8(repeat4(x[t], g), w));
+        acc[t] = _mm256_add_epi32(acc[t], _mm256_madd_epi16(pairs, _mm256_set1_epi16(1)));
+      }
     }
-    return _mm256_cvtepi32_ps(acc);
+    for (int t = 0; t < kCount; ++t) out[t] = _mm256_cvtepi32_ps(acc[t]);
   }
 
-  static F q4_product(const std::uint8_t* tile, const std::int8_t* x, std::int32_t x_sum) {
+  template <int kCount>
+  static void q4_products(const std::uint8_t* tile, const std::int8_t* const* x, const std::int32_t* sums, F* out) {
     const __m256i low_half = _mm256_set1_epi8(15);
     // 8 products of at most 2 * 15 * 127 fit into 16 bits, so one widening step at the end is enough.
-    __m256i acc = _mm256_setzero_si256();
+    __m256i acc[kCount];
+    for (int t = 0; t < kCount; ++t) acc[t] = _mm256_setzero_si256();
     for (int g = 0; g < 4; ++g) {
       const __m256i both = load_tile(tile, g);
       const __m256i low = _mm256_and_si256(both, low_half);
       const __m256i high = _mm256_and_si256(_mm256_srli_epi16(both, 4), low_half);
-      acc = _mm256_add_epi16(acc, _mm256_maddubs_epi16(low, repeat4(x, g)));
-      acc = _mm256_add_epi16(acc, _mm256_maddubs_epi16(high, repeat4(x, g + 4)));
+      for (int t = 0; t < kCount; ++t) {
+        acc[t] = _mm256_add_epi16(acc[t], _mm256_maddubs_epi16(low, repeat4(x[t], g)));
+        acc[t] = _mm256_add_epi16(acc[t], _mm256_maddubs_epi16(high, repeat4(x[t], g + 4)));
+      }
     }
-    const __m256i wide = _mm256_madd_epi16(acc, _mm256_set1_epi16(1));
-    return _mm256_cvtepi32_ps(_mm256_sub_epi32(wide, _mm256_set1_epi32(8 * x_sum)));  // weights are stored as w + 8
+    for (int t = 0; t < kCount; ++t) {
+      const __m256i wide = _mm256_madd_epi16(acc[t], _mm256_set1_epi16(1));
+      out[t] = _mm256_cvtepi32_ps(_mm256_sub_epi32(wide, _mm256_set1_epi32(8 * sums[t])));  // weights are stored as w + 8
+    }
   }
 };
 
