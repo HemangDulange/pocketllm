@@ -69,7 +69,7 @@ One line of reason each, newest phase last.
 - **The server listens on 127.0.0.1 only and checks Host and Origin**: otherwise any web site in the user's browser could use the model or read replies.
 - **One reply at a time, three more may wait, then status 503**: a second model context would not fit the memory limits.
 - **One connection per request, no keep-alive**: simpler, and for one local user the cost does not matter.
-- **The built web page is committed (web/embedded/index.html)**: building the program then needs no Node; CI checks that it matches the sources.
+- **The web page is built during the CMake build and is not committed**: the repository holds no build output. Building therefore needs Node 22.
 - **The font (Atkinson Hyperlegible Next, OFL) is inside the page**: the app must work without internet.
 - **On Windows the plan reserves 28 MB for the program instead of 12**: under wine every thread stack counts in full, so the program needs more; real Windows could not be measured here.
 - **Yellow means attention, teal means probability, nothing else has a colour**: the view explains itself that way.

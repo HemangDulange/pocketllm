@@ -23,17 +23,11 @@ jobs:
           path: models
           key: models-${{ hashFiles('src/quant.*', 'src/calibrate.*', 'src/model_file.*', 'src/kernels*', 'data/calibration.txt', 'tools/download_models.sh') }}
       - run: tools/download_models.sh
-      - name: Build and run all tests
-        run: tools/check_all.sh release
       - uses: actions/setup-node@v7
         with:
           node-version: 22
-      - name: The committed web page matches its sources
-        working-directory: web
-        run: |
-          npm ci
-          npm run build:embedded
-          git diff --exit-code embedded
+      - name: Build and run all tests
+        run: tools/check_all.sh release
       - name: Test the web page
         run: node web/tests/embedded.mjs build-release/pocketllm models/135M-q4.pllm
       - name: Build the Windows programs
@@ -64,6 +58,9 @@ jobs:
         kind: [asan, tsan]
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
       # These need no real model, or only its tokenizer, and cover threads, parsers and the engine's kernels.
       - run: tools/download_models.sh 135M
       - run: mkdir -p models/SmolLM2-360M-Instruct && cp models/SmolLM2-135M-Instruct/tokenizer.json models/SmolLM2-360M-Instruct/

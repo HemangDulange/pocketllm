@@ -1,4 +1,3 @@
 *.bat -text
-web/embedded/index.html -text linguist-generated
 tests/data/* -text
 data/calibration.txt -text

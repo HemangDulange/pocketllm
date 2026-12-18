@@ -8,7 +8,7 @@ node_modules/
 *.safetensors
 *.pllm
 *.bin.part
-/web/embedded/model/
+/web/embedded/
 /pocketllm-windows.zip
 /emsdk/
 /web/dist/

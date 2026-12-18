@@ -15,7 +15,7 @@
     tools/check_all.sh            # g++, clang, ASan+UBSan, TSan
     tools/build_windows.sh        # cross-build, needs: pip install ziglang
     tools/check_windows_exe.sh build-windows/pocketllm.exe
-    cd web && npm ci && npm run build:embedded && node tests/embedded.mjs ../build-release/pocketllm ../models/135M-q4.pllm
+    node web/tests/embedded.mjs build-release/pocketllm models/135M-q4.pllm
 
 Browser demo (needs the Emscripten SDK, see `tools/build_wasm.sh`):
 
@@ -123,4 +123,3 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
 - Watch the first run of the `windows` job: real Windows may count memory differently from wine. The reserve is
   `kProgramMemory` in `src/engine.h`.
 - `pocketllm-windows.zip` (317 MB) is built by `tools/make_release.sh`; it is not in the repository.
-- The GitHub account name is unknown. After the "Ship it" prompt: put the demo address into the README.

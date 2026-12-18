@@ -4,6 +4,9 @@ A language model inference engine written from scratch in C++20. It loads real o
 ([SmolLM2](https://huggingface.co/HuggingFaceTB/SmolLM2-360M-Instruct) with 135 and 360 million parameters) and runs
 them on an ordinary laptop processor in **150 MB** and **331 MB** of memory, everything included.
 
+**Try it in your browser: <https://hemangdulange.github.io/pocketllm/>** (downloads the 94 MB model after you agree; nothing
+you type leaves your device)
+
 No PyTorch, no ggml, no BLAS, no JSON library: only the C++ standard library and the operating system. The same engine
 also runs inside a web page.
 
@@ -84,13 +87,13 @@ and 1.23 times the normal speed in automatic mode (`benchmarks/speculation.txt`)
 
 ## Try it on Windows
 
-1. Download `pocketllm-windows.zip` from the Releases page of this repository and unpack it.
+1. Download `pocketllm-windows.zip` from the [latest release](https://github.com/HemangDulange/pocketllm/releases/latest) and unpack it.
 2. Double-click `Start Chat.bat`. The chat page opens in your browser.
 3. `Run Benchmark.bat` measures your computer and saves the result to `benchmark.txt`.
 
 ## Build it yourself
 
-You need Linux with g++ 13 or clang 18, CMake 3.20 and curl, about 4 GB of disk space, and 3 GB of free memory for the
+You need Linux with g++ 13 or clang 18, CMake 3.20, Node 22 (for the web page) and curl, about 4 GB of disk space, and 3 GB of free memory for the
 tests (the program itself needs far less).
 
 ```sh
@@ -118,14 +121,10 @@ pip install --break-system-packages ziglang==0.17.1
 tools/build_windows.sh                       # Windows programs in build-windows/
 ```
 
-The web page is in `web/` (Vite, React, TypeScript) and needs Node 22. The finished page is committed, so building the
-program does not need Node.
+The web page is in `web/` (Vite, React, TypeScript) and is built together with the program. To test it in Chrome:
 
 ```sh
-cd web
-npm ci
-npm run build:embedded                       # then build the program again
-node tests/embedded.mjs ../build-release/pocketllm ../models/135M-q4.pllm
+node web/tests/embedded.mjs build-release/pocketllm models/135M-q4.pllm
 ```
 
 The browser demo needs the [Emscripten SDK](https://github.com/emscripten-core/emsdk) 7.0.5; `.github/workflows/pages.yml`

@@ -28,6 +28,21 @@ function(pllm_embed name file)
     DEPENDS ${CMAKE_SOURCE_DIR}/${file} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
 endfunction()
 pllm_embed(calibration_text data/calibration.txt)
+
+# The web page is built from web/ with Node whenever its sources change.
+set(PLLM_PAGE ${CMAKE_SOURCE_DIR}/web/embedded/index.html)
+find_program(NPM npm)
+if(NPM)
+  file(GLOB PLLM_PAGE_SOURCES CONFIGURE_DEPENDS ${CMAKE_SOURCE_DIR}/web/src/*.ts ${CMAKE_SOURCE_DIR}/web/src/*.tsx ${CMAKE_SOURCE_DIR}/web/src/*.css)
+  add_custom_command(OUTPUT ${PLLM_PAGE}
+    COMMAND ${NPM} ci --no-audit --no-fund
+    COMMAND ${NPM} run build:embedded
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/web
+    DEPENDS ${PLLM_PAGE_SOURCES} ${CMAKE_SOURCE_DIR}/web/index.html ${CMAKE_SOURCE_DIR}/web/vite.config.ts ${CMAKE_SOURCE_DIR}/web/package-lock.json
+    COMMENT "Building the web page" VERBATIM)
+elseif(NOT EXISTS ${PLLM_PAGE})
+  message(FATAL_ERROR "The web page has to be built first, which needs Node 22 or newer (https://nodejs.org).")
+endif()
 pllm_embed(web_page web/embedded/index.html)
 
 add_library(pocketllm_core STATIC
