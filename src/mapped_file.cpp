@@ -21,6 +21,7 @@ namespace pllm {
 void MappedFile::swap(MappedFile& o) noexcept {
   std::swap(data_, o.data_);
   std::swap(size_, o.size_);
+  std::swap(borrowed_, o.borrowed_);
 }
 
 #ifdef _WIN32
@@ -48,12 +49,12 @@ MappedFile::MappedFile(const std::string& path) {
 }
 
 MappedFile::~MappedFile() {
-  if (data_) UnmapViewOfFile(data_);
+  if (data_ && !borrowed_) UnmapViewOfFile(data_);
 }
 
 void MappedFile::drop_pages(std::size_t offset, std::size_t length) const {
   // Unlocking pages that are not locked removes them from the working set (documented behaviour).
-  if (data_ && length) VirtualUnlock(const_cast<std::uint8_t*>(data_ + offset), length);
+  if (data_ && length && !borrowed_) VirtualUnlock(const_cast<std::uint8_t*>(data_ + offset), length);
 }
 
 #else
@@ -78,7 +79,7 @@ MappedFile::MappedFile(const std::string& path) {
 }
 
 MappedFile::~MappedFile() {
-  if (data_) ::munmap(const_cast<std::uint8_t*>(data_), size_);
+  if (data_ && !borrowed_) ::munmap(const_cast<std::uint8_t*>(data_), size_);
 }
 
 void MappedFile::drop_pages(std::size_t offset, std::size_t length) const {
@@ -86,7 +87,7 @@ void MappedFile::drop_pages(std::size_t offset, std::size_t length) const {
   const std::size_t page = static_cast<std::size_t>(::sysconf(_SC_PAGESIZE));
   const std::size_t first = (offset + page - 1) / page * page;
   const std::size_t last = (offset + length) / page * page;
-  if (data_ && last > first) ::madvise(const_cast<std::uint8_t*>(data_ + first), last - first, MADV_DONTNEED);
+  if (data_ && last > first && !borrowed_) ::madvise(const_cast<std::uint8_t*>(data_ + first), last - first, MADV_DONTNEED);
 }
 
 #endif

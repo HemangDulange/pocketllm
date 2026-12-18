@@ -13,6 +13,14 @@ class MappedFile {
  public:
   MappedFile() = default;
   explicit MappedFile(const std::string& utf8_path);
+  // Uses memory that already holds the file and that the caller keeps alive.
+  static MappedFile view(std::span<const std::uint8_t> bytes) {
+    MappedFile f;
+    f.data_ = bytes.data();
+    f.size_ = bytes.size();
+    f.borrowed_ = true;
+    return f;
+  }
   ~MappedFile();
   MappedFile(MappedFile&& other) noexcept { swap(other); }
   MappedFile& operator=(MappedFile&& other) noexcept {
@@ -32,6 +40,7 @@ class MappedFile {
   void swap(MappedFile& o) noexcept;
   const std::uint8_t* data_ = nullptr;
   std::size_t size_ = 0;
+  bool borrowed_ = false;
 };
 
 }  // namespace pllm

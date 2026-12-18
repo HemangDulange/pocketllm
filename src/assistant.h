@@ -10,6 +10,7 @@ namespace pllm {
 
 struct AssistantOptions {
   std::string model_path;
+  std::span<const std::uint8_t> model_bytes;  // if set, the model is already in memory and model_path is only its name
   std::string draft_path;  // empty = no draft model
   Speculation speculation = Speculation::Auto;
   EngineOptions engine;

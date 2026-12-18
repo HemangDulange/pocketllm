@@ -6,4 +6,10 @@ node_modules/
 *.bundle
 *.gguf
 *.safetensors
+*.pllm
+*.bin.part
+/web/embedded/model/
 /emsdk/
+/web/dist/
+/web/public/
+/web/src/wasm/

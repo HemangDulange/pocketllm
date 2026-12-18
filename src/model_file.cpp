@@ -144,15 +144,18 @@ ModelFormat parse_format(std::string_view name) {
   throw Error("unknown model format \"" + std::string(name) + "\" (use q4, q8 or float)");
 }
 
-ModelFile::ModelFile(const std::string& path) : path_(path), file_(path) {
+ModelFile::ModelFile(const std::string& path) : path_(path), file_(path) { load(); }
+ModelFile::ModelFile(std::span<const std::uint8_t> bytes, const std::string& name) : path_(name), file_(MappedFile::view(bytes)) { load(); }
+
+void ModelFile::load() {
   try {
-    load();
+    check_and_read();
   } catch (const Error& e) {
-    throw Error("cannot load " + path + ": " + e.what());
+    throw Error("cannot load " + path_ + ": " + e.what());
   }
 }
 
-void ModelFile::load() {
+void ModelFile::check_and_read() {
   const auto bytes = file_.bytes();
   Header h;
   if (bytes.size() < sizeof h) throw Error("file is too short");

@@ -35,7 +35,12 @@ bool spin_until(const Done& done) {
 
 }  // namespace
 
-int ThreadPool::default_size() { return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 8); }
+int ThreadPool::default_size() {
+#ifdef __EMSCRIPTEN__
+  return 1;  // built without threads, because web hosts like GitHub Pages cannot send the headers they need
+#endif
+  return std::clamp(static_cast<int>(std::thread::hardware_concurrency()), 1, 8);
+}
 
 ThreadPool::ThreadPool(int threads) {
   if (threads < 1 || threads > 64) throw Error("the number of threads must be between 1 and 64");

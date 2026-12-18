@@ -60,6 +60,7 @@ static void utf8() {
   CHECK(s.push("\xFFx") == "\xEF\xBF\xBDx");
   CHECK(s.push("\xE2\x82") == "" && s.finish() == "\xEF\xBF\xBD\xEF\xBF\xBD");
   CHECK(s.push("\xE2x") == "\xEF\xBF\xBDx");
+  CHECK(Utf8Stream::all(" \xF0\x9F") == " \xEF\xBF\xBD\xEF\xBF\xBD");
 }
 
 static void requests() {
@@ -189,9 +190,7 @@ static void xray(int port, const ModelFile& file, const Tokenizer& tokenizer) {
     for (int i = 0; i < file.config().layers; ++i) {
       const std::size_t k = static_cast<std::size_t>(i);
       CHECK(close(layers[k].at("p").as_double(), static_cast<double>(x.guess_p[k])));
-      if (tokenizer.token_bytes(x.guess[k]).size() < 4) continue;
-      Utf8Stream s;
-      CHECK(layers[k].at("text").as_string() == s.push(tokenizer.token_bytes(x.guess[k])) + s.finish());
+      CHECK(layers[k].at("text").as_string() == Utf8Stream::all(tokenizer.token_bytes(x.guess[k])));
       for (const Json& pair : attention[k].as_array())
         CHECK(close(pair.as_array()[1].as_double(), static_cast<double>(x.layer_attention(i)[static_cast<std::size_t>(pair.as_array()[0].as_int())])));
     }

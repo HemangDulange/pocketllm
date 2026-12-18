@@ -6,7 +6,7 @@
 - [x] Phase 4: Speed
 - [x] Phase 5: Smart decoding
 - [x] Phase 6: App
-- [ ] Phase 7: Browser demo
+- [x] Phase 7: Browser demo
 - [ ] Phase 8: Finish
 
 ## How to check everything
@@ -16,6 +16,12 @@
     tools/build_windows.sh        # cross-build, needs: pip install ziglang
     tools/check_windows_exe.sh build-windows/pocketllm.exe
     cd web && npm ci && npm run build:embedded && node tests/embedded.mjs ../build-release/pocketllm ../models/135M-q4.pllm
+
+Browser demo (needs the Emscripten SDK, see `tools/build_wasm.sh`):
+
+    tools/build_wasm.sh test
+    node web/split-model.mjs models/135M-q4.pllm web/public/model
+    cd web && npm run build:demo && node tests/demo.mjs ../build-release/pocketllm ../models/135M-q4.pllm
 
 ## Phase 1 evidence
 
@@ -90,8 +96,18 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
   "istant" in front of older replies, the last line hidden behind the input.
 - The Windows exe (1.4 MB) builds, has no AVX-512 and passes `test_cli` and `test_server` under wine.
 
+## Phase 7 evidence
+
+- `web/tests/demo.mjs` in Chrome 158: the download asks first and shows 94 MB, survives a failed piece, shows progress; chat,
+  X-ray and Stop work; a second visit loads no model data; a damaged cached piece is replaced.
+- Greedy replies and every X-ray number are equal to the portable native build for three prompts.
+- WebAssembly memory with a completely full context of 2,048 tokens: 148.2 MB (limit 256 MB, enforced by the module).
+- `tools/build_wasm.sh test`: the WebAssembly kernels give the same bits as the portable ones.
+- Speed in Node on the cloud machine: 40.3 tokens/s, 9.5 tokens/s with X-ray.
+
 ## Notes for next session
 
 - Reference data comes from `tools/make_tokenizer_reference.py`. Use the raw tokenizer.json as truth,
   not transformers' AutoTokenizer (see DECISIONS.md).
 - `test_float_model` takes about 20 minutes in release mode; run it when float_model, sampler or the loader change.
+- The GitHub account name is unknown. After the "Ship it" prompt: put the demo address into the README.

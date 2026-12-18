@@ -59,6 +59,7 @@ struct Kernels {
 
 const Kernels& portable_kernels();
 const Kernels* avx2_kernels();  // nullptr if this CPU does not support them
+const Kernels* wasm_kernels();  // nullptr outside of WebAssembly
 // The fastest version for this CPU. The environment variable POCKETLLM_KERNELS=portable overrides it.
 const Kernels& best_kernels();
 

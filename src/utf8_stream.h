@@ -17,6 +17,12 @@ class Utf8Stream {
   }
   // What is left at the end of the text.
   std::string finish() { return take(true); }
+  // A complete text at once.
+  static std::string all(std::string_view bytes) {
+    Utf8Stream s;
+    s.pending_ = bytes;
+    return s.take(true);
+  }
 
  private:
   std::string take(bool end) {

@@ -104,8 +104,9 @@ const Kernels& portable_kernels() {
 const Kernels& best_kernels() {
   const char* wanted = std::getenv("POCKETLLM_KERNELS");
   if (wanted && std::string_view(wanted) == "portable") return portable_kernels();
-  const Kernels* k = avx2_kernels();
-  return k ? *k : portable_kernels();
+  if (const Kernels* k = avx2_kernels()) return *k;
+  if (const Kernels* k = wasm_kernels()) return *k;
+  return portable_kernels();
 }
 
 }  // namespace pllm

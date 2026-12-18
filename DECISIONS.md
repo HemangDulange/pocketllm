@@ -73,3 +73,14 @@ One line of reason each, newest phase last.
 - **The font (Atkinson Hyperlegible Next, OFL) is inside the page**: the app must work without internet.
 - **On Windows the plan reserves 28 MB for the program instead of 12**: under wine 23 MB were measured, because every thread stack counts in full; real Windows could not be measured here.
 - **Yellow means attention, teal means probability, nothing else has a colour**: the view explains itself that way.
+
+## Phase 7
+
+- **One source for both versions**: the browser runs the same engine, chat and JSON interface as the web server, so one page works with both and results can be compared bit by bit.
+- **Replies can be computed step by step**: a web worker must return between two tokens to notice a click on Stop; a shared flag would need HTTP headers that GitHub Pages cannot send. For the same reason there are no threads.
+- **The memory limit of 256 MB is set in the WebAssembly module itself**: the browser enforces it. Memory grows in steps of 1 MB, so that little is wasted.
+- **Native WebAssembly exceptions and 128-bit SIMD**: all current browsers have them (since 2023), and the code stays the same as in the native build.
+- **Pieces carry a hash in their name and are checked after loading**: a changed model never mixes with old cached pieces, and damaged ones are fetched again.
+- **Finished pieces are kept when a download fails**: trying again continues where it stopped.
+- **The link to the source code is made from the page's own address** (`NAME.github.io/pocketllm`): the GitHub account name was not known while building.
+- **`push() + finish()` on one line was a bug**: C++ leaves the order open, g++ and clang chose differently, and broken characters in token labels looked different. The exact comparison between the browser and native builds found it.

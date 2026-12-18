@@ -6,6 +6,11 @@ import { viteSingleFile } from "vite-plugin-singlefile";
 // demo: the version for GitHub Pages, where the engine itself runs in the browser.
 export default defineConfig(({ mode }) =>
   mode === "embedded"
-    ? { plugins: [react(), viteSingleFile()], build: { outDir: "embedded", emptyOutDir: true, assetsInlineLimit: 1e8 } }
-    : { plugins: [react()], base: "/pocketllm/", build: { outDir: "dist" } },
+    ? { plugins: [react(), viteSingleFile()], publicDir: false, build: { outDir: "embedded", emptyOutDir: true, assetsInlineLimit: 1e8 } }
+    : {
+        plugins: [react(), { name: "demo-entry", transformIndexHtml: { order: "pre", handler: (html) => html.replace("/src/main.tsx", "/src/demo.tsx") } }],
+        base: "/pocketllm/",
+        build: { outDir: "dist" },
+        worker: { format: "es" },
+      },
 );

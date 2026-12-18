@@ -48,6 +48,8 @@ class ModelFile {
   // Checks the header, tokenizer and tensor table (sizes, offsets, checksum). Throws Error if
   // anything is wrong. Tensor contents are not read here, which keeps loading instant.
   explicit ModelFile(const std::string& path);
+  // The same for a file that is already in memory, which must outlive this object.
+  ModelFile(std::span<const std::uint8_t> bytes, const std::string& name);
 
   const ModelConfig& config() const { return config_; }
   ModelFormat format() const { return format_; }
@@ -66,6 +68,7 @@ class ModelFile {
 
  private:
   void load();
+  void check_and_read();
   std::string path_;
   MappedFile file_;
   ModelConfig config_;

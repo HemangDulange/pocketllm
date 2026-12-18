@@ -13,6 +13,9 @@
 #else
 #include <sys/mman.h>
 #endif
+#ifdef __EMSCRIPTEN__
+#include <emscripten/heap.h>
+#endif
 
 namespace pllm {
 
@@ -26,6 +29,10 @@ PROCESS_MEMORY_COUNTERS counters() {
 }  // namespace
 std::size_t peak_memory() { return counters().PeakWorkingSetSize; }
 std::size_t current_memory() { return counters().WorkingSetSize; }
+#elif defined(__EMSCRIPTEN__)
+// A browser only tells the size of the whole WebAssembly memory. It never shrinks, so this is the peak.
+std::size_t peak_memory() { return emscripten_get_heap_size(); }
+std::size_t current_memory() { return emscripten_get_heap_size(); }
 #else
 namespace {
 std::size_t status_value(const char* format) {

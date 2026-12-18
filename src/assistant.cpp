@@ -5,7 +5,7 @@
 namespace pllm {
 
 Assistant::Assistant(const AssistantOptions& options, const std::function<void(const std::string&)>& show_plan) : max_ram_(options.max_ram) {
-  model_ = std::make_unique<ModelFile>(options.model_path);
+  model_ = options.model_bytes.empty() ? std::make_unique<ModelFile>(options.model_path) : std::make_unique<ModelFile>(options.model_bytes, options.model_path);
   std::vector<const ModelFile*> models{model_.get()};
   if (!options.draft_path.empty()) models.push_back((draft_ = std::make_unique<ModelFile>(options.draft_path)).get());
 

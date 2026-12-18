@@ -33,6 +33,7 @@ pllm_embed(web_page web/embedded/index.html)
 add_library(pocketllm_core STATIC
   ${CMAKE_BINARY_DIR}/embed_calibration_text.cpp
   ${CMAKE_BINARY_DIR}/embed_web_page.cpp
+  src/api.cpp
   src/args.cpp
   src/assistant.cpp
   src/calibrate.cpp
@@ -44,6 +45,7 @@ add_library(pocketllm_core STATIC
   src/json_schema.cpp
   src/kernels_avx2.cpp
   src/kernels_portable.cpp
+  src/kernels_wasm.cpp
   src/mapped_file.cpp
   src/memory.cpp
   src/model_config.cpp

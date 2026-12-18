@@ -33,7 +33,7 @@ class Chat {
  public:
   // `draft` may be null.
   Chat(Engine& engine, Engine* draft, const Tokenizer& tokenizer, std::uint64_t seed, Speculation speculation)
-      : engine_(engine), tokenizer_(tokenizer), sorted_(tokenizer), generator_(engine, draft, seed, speculation) {}
+      : engine_(engine), tokenizer_(tokenizer), sorted_(tokenizer), generator_(engine, draft, seed, speculation), usual_speculation_(speculation) {}
 
   // Answers the last message. on_token sees every token as it is made; returning false stops.
   //
@@ -47,15 +47,41 @@ class Chat {
   Reply reply(const std::vector<ChatMessage>& messages, const ReplyOptions& options, const std::function<bool(std::int32_t)>& on_token,
               const std::function<void(std::span<const std::int32_t>)>& on_start = nullptr);
 
+  // The same in small steps, for programs that have other things to do in between: begin(), then
+  // advance() until it returns false, then result(). What `options` points to must stay alive.
+  void begin(std::vector<ChatMessage> messages, const ReplyOptions& options, std::function<bool(std::int32_t)> on_token,
+             const std::function<void(std::span<const std::int32_t>)>& on_start = nullptr);
+  bool advance();
+  const Reply& result() const { return reply_; }
+
   const Generator& generator() const { return generator_; }
 
  private:
-  std::vector<std::int32_t> prompt(const std::vector<ChatMessage>& messages, std::size_t first_kept) const;
+  std::vector<std::int32_t> prompt() const;
+  bool drop_turns(std::size_t target);
+  bool fits(const std::string& text, std::size_t tokens) const;
+  bool receive(std::int32_t id);
+  bool finish(Finish f);
+  void reset();
 
   Engine& engine_;
   const Tokenizer& tokenizer_;
   const SortedTokens sorted_;
   Generator generator_;
+  Speculation usual_speculation_;
+
+  // The reply that is being written.
+  std::vector<ChatMessage> messages_;
+  ReplyOptions options_;
+  std::function<bool(std::int32_t)> on_token_;
+  std::optional<JsonConstraint> constraint_;
+  std::vector<std::int32_t> ids_;  // the prompt
+  std::size_t first_system_ = 0;   // 1 if there is a system message
+  std::size_t first_kept_ = 0;     // messages between the system message and this one are left out
+  std::size_t last_user_ = 0;
+  std::size_t budget_ = 0;
+  bool running_ = false;
+  Reply reply_;
 };
 
 }  // namespace pllm

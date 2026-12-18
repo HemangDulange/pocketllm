@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent, KeyboardEvent } from "react";
 import { Transcript } from "./Transcript";
 import type { Selection } from "./Transcript";
+import { applyTheme, firstTheme } from "./theme";
 import { XrayPanel } from "./XrayPanel";
 import type { Backend, ChatOptions, Message, Status } from "./types";
 
@@ -9,22 +10,6 @@ const EXAMPLES = ["What is the capital of France?", "Explain rain to a five year
 const DEFAULT_SYSTEM = "You are a helpful AI assistant named SmolLM, trained by Hugging Face";
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);
-
-// Browser storage can be missing or blocked; the page then simply forgets.
-function remembered(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function remember(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    /* not important */
-  }
-}
 
 export function App({ backend }: { backend: Backend }) {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -34,13 +19,10 @@ export function App({ backend }: { backend: Backend }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [options, setOptions] = useState<ChatOptions>({ system: DEFAULT_SYSTEM, temperature: 0.7, maxTokens: 256, xray: true });
-  const [theme, setTheme] = useState(() => remembered("theme") ?? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
+  const [theme, setTheme] = useState(firstTheme);
   const abort = useRef<AbortController | null>(null);
 
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    remember("theme", theme);
-  }, [theme]);
+  useEffect(() => applyTheme(theme), [theme]);
 
   // The memory meter: often while the model works, now and then otherwise.
   useEffect(() => {
@@ -146,7 +128,7 @@ export function App({ backend }: { backend: Backend }) {
       <main>
         {messages.length === 0 ? (
           <div className="welcome">
-            <p>Ask a small language model something, then look inside it. It runs on this device only.</p>
+            <p>Ask a small language model something, then look inside it. It runs on this device only, and nothing you type leaves it.</p>
             <ul>
               {EXAMPLES.map((e) => (
                 <li key={e}>

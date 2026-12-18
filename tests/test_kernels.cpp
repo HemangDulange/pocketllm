@@ -211,7 +211,7 @@ static void calibration() {
   const auto original = h;
   double trace = 0;
   for (int i = 0; i < n; ++i) trace += h[static_cast<std::size_t>(i * n + i)];
-  ThreadPool pool(2);
+  ThreadPool pool(std::min(2, ThreadPool::default_size()));
   factorize(k, pool, h.data(), n);
   for (int i = 0; i < n; i += 7)
     for (int j = 0; j <= i; j += 3) {
@@ -249,11 +249,12 @@ static void body() {
   calibration();
   for (unsigned seed = 0; seed < 200; ++seed) {
     const auto portable = run_all(portable_kernels(), seed);
-    if (const Kernels* avx2 = avx2_kernels()) {
-      const auto fast = run_all(*avx2, seed);
+    for (const Kernels* k : {avx2_kernels(), wasm_kernels()}) {
+      if (!k) continue;
+      const auto fast = run_all(*k, seed);
       CHECK_MSG(portable.size() == fast.size() && std::memcmp(portable.data(), fast.data(), portable.size() * 4) == 0, "seed " + std::to_string(seed));
     }
   }
-  std::printf("compared: %s\n", avx2_kernels() ? "portable and avx2" : "portable only, this CPU has no AVX2");
+  std::printf("compared: portable and %s\n", best_kernels().name);
 }
 TEST_MAIN(body)

@@ -57,7 +57,6 @@ class Server {
   HttpRequest receive(const Socket& client) const;
   void check_origin(const HttpRequest& request) const;
   void chat_completion(const HttpRequest& request, const Socket& client);
-  std::string status() const;
 
   Assistant& assistant_;
   std::string_view page_;
@@ -70,7 +69,6 @@ class Server {
   std::deque<Socket> queue_;
   std::mutex model_mutex_;  // the model answers one request at a time
   std::atomic<int> waiting_ = 0;
-  std::atomic<long> replies_ = 0;
 };
 
 }  // namespace pllm
