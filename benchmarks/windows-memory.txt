@@ -1,0 +1,7 @@
+# Whole process, context of 2048 tokens completely full. Machine: GitHub Actions runner windows-2025 (Windows Server 2025), 2026-12-18
+# https://github.com/HemangDulange/pocketllm/actions/runs/50304734374
+135M-q4: context 2048, measured peak 149.7 MB, plan 171.0 MB, limit 200 MB
+360M-q4: context 2048, measured peak 330.3 MB, plan 352.1 MB, limit 400 MB
+both-q4: context 2048, measured peak 476.6 MB, plan 498.2 MB, limit 650 MB
+135M web server with X-ray: 2048 of 2048 tokens, measured peak 151.8 MB, plan 172.5 MB, limit 200.0 MB
+360M web server with X-ray: 2048 of 2048 tokens, measured peak 332.4 MB, plan 353.7 MB, limit 400.0 MB

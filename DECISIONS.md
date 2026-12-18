@@ -71,7 +71,7 @@ One line of reason each, newest phase last.
 - **One connection per request, no keep-alive**: simpler, and for one local user the cost does not matter.
 - **The web page is built during the CMake build and is not committed**: the repository holds no build output. Building therefore needs Node 22.
 - **The font (Atkinson Hyperlegible Next, OFL) is inside the page**: the app must work without internet.
-- **On Windows the plan reserves 28 MB for the program instead of 12**: under wine every thread stack counts in full, so the program needs more; real Windows could not be measured here.
+- **On Windows the plan reserves 28 MB for the program instead of 12**: under wine every thread stack counts in full, so the program needs more; real Windows could not be measured at that time. GitHub's Windows Server 2025 later showed about 22 MB less than the plan; the reserve stays, because being too careful is safe.
 - **Yellow means attention, teal means probability, nothing else has a colour**: the view explains itself that way.
 
 ## Phase 7

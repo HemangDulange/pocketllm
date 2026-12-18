@@ -156,7 +156,9 @@ curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/jso
 
 - Only SmolLM2 and models with exactly the same structure and tokenizer rules.
 - Small models make many mistakes. This project is about the engine, not about knowing facts.
-- The numbers above are from a cloud machine with 2 cores. The Windows program was tested under wine.
+- The numbers above are from a cloud machine with 2 cores. On GitHub's Windows Server 2025
+  machine the Windows program passes its tests and peaks at 149.7 MB (135M), 330.3 MB (360M) and 476.6 MB (both)
+  with a full context (`benchmarks/windows-memory.txt`).
 
 ## Licence
 

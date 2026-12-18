@@ -113,13 +113,21 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
 - The final Windows build under wine: 158.5 MB (135M), 339.7 MB (360M), 490.9 MB (both); with web server and X-ray 166.8 MB
   and 348.1 MB. `Start Chat.bat` and `Run Benchmark.bat` were run under wine.
 - Benchmarks against llama.cpp are in `benchmarks/final-*.txt`, results in the README.
-- Not checked yet, because nothing was pushed: the three GitHub workflows, and the program on real Windows.
+
+## Shipped on 2026-12-18
+
+- Pushed to https://github.com/HemangDulange/pocketllm. All 27 tests passed here before the push (49 minutes).
+- The workflows Tests (Linux, ASan, TSan, real Windows) and Browser demo passed on the first push. Release was started by
+  hand as a test without a tag and built the zip; attaching it to a published release has not run yet.
+- Real Windows: all its tests pass; peaks are in `benchmarks/windows-memory.txt`.
+- `web/tests/live.mjs` against https://hemangdulange.github.io/pocketllm/ in Chrome: download, chat, 148.2 MB, second visit
+  without a download, no request to any other host.
+- The built web page was removed from the repository and from the unpublished history; CMake builds it now.
+- Open: the results of the author's laptop (`Run Benchmark.bat`) are not in the README or the resume bullets yet.
 
 ## Notes for next session
 
 - Reference data comes from `tools/make_tokenizer_reference.py`. Use the raw tokenizer.json as truth,
   not transformers' AutoTokenizer (see DECISIONS.md).
 - `test_float_model` takes about 22 minutes in release mode; run it when float_model, sampler or the loader change.
-- Watch the first run of the `windows` job: real Windows may count memory differently from wine. The reserve is
-  `kProgramMemory` in `src/engine.h`.
 - `pocketllm-windows.zip` (317 MB) is built by `tools/make_release.sh`; it is not in the repository.
