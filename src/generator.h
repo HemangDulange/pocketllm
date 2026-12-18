@@ -54,6 +54,15 @@ class Generator {
   // The draft stops guessing when its own best token is less likely than this.
   float draft_confidence = 0.6f;
   const GeneratorStats& stats() const { return stats_; }
+  // While on_token runs: the logits that the token was chosen from.
+  std::span<const float> current_logits() const { return current_logits_; }
+  // Starts the random sequence anew.
+  void reseed(std::uint64_t seed) {
+    sampler_.reseed(seed);
+    written_ = 0;
+  }
+  void set_speculation(Speculation s) { speculation_ = s; }
+  Speculation speculation() const { return speculation_; }
   const Engine& engine() const { return target_; }
 
  private:
@@ -79,6 +88,7 @@ class Generator {
   float certainty_ = 0.5f;  // how sure the main model was about its recent tokens, on average
   int lookup_length_ = 4;  // guesses per repetition: more after success, fewer after failure
   GeneratorStats stats_;
+  std::span<const float> current_logits_;
 };
 
 }  // namespace pllm

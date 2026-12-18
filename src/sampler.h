@@ -48,6 +48,8 @@ class Sampler {
   // likely token comes first; otherwise the order is not defined. Valid until the next call.
   std::span<const Candidate> distribution(std::span<const float> logits, const SamplingOptions& options, const TokenMask* allowed = nullptr);
 
+  void reseed(std::uint64_t seed) { seed_ = seed; }
+
   static std::int32_t argmax(std::span<const float> logits, const TokenMask* allowed = nullptr);
 
  private:

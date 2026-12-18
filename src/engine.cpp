@@ -261,6 +261,8 @@ void Engine::output_layer(int first, int n, float* rows) {
 }
 
 void Engine::guess_after_layer(int layer, int n) {
+  const auto start = std::chrono::steady_clock::now();
+  if (layer == 0) xray->seconds = 0;
   output_layer(n - 1, n, b_.logits.data());
   const auto logits = b_.logits.first(z(config_.vocab));
   const auto best = std::max_element(logits.begin(), logits.end());
@@ -268,6 +270,7 @@ void Engine::guess_after_layer(int layer, int n) {
   for (const float v : logits) sum += std::exp(v - *best);
   xray->guess[z(layer)] = static_cast<std::int32_t>(best - logits.begin());
   xray->guess_p[z(layer)] = static_cast<float>(1.0 / sum);
+  xray->seconds += std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 }
 
 void Engine::run_batch(std::span<const std::int32_t> tokens, bool look_inside) {

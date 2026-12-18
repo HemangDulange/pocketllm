@@ -20,6 +20,7 @@ class Args {
   std::string positional(const char* description);
   // Throws Error if anything is left, so that a misspelled option is never ignored.
   void done() const;
+  bool empty() const { return items_.empty(); }
 
  private:
   std::vector<std::string> items_;

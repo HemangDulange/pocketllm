@@ -40,6 +40,7 @@ struct XRay {
   // The token that the model would choose if it stopped after this layer, and its probability.
   std::vector<std::int32_t> guess;
   std::vector<float> guess_p;
+  double seconds = 0;  // time spent on the guesses in the last call, which a normal run does not need
 };
 
 // Where the time goes, in seconds. Filled in when Engine::profile is set.

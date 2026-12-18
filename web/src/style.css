@@ -1,0 +1,174 @@
+/* An X-ray film on a light box. Light theme: the lit box. Dark theme: the film itself.
+   Yellow means attention, teal means probability, nothing else is coloured. */
+:root {
+  --ground: #dfe8ea;
+  --plate: #f6fafa;
+  --ink: #12252d;
+  --soft: #4f666f;
+  --line: #b9cacf;
+  --signal: #0b6e82;
+  --on-signal: #f6fafa;
+  --exposed: #f7c948;
+  --ink-on-exposure: #12252d;
+  --alarm: #a3271b;
+  --text: 1.0625rem;
+  --small: 0.875rem;
+  color-scheme: light;
+  font-family: "Atkinson Hyperlegible Next Variable", "Segoe UI", sans-serif;
+  font-size: 100%;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme="dark"] {
+  --ground: #0c1c24;
+  --plate: #142a35;
+  --ink: #e2eef0;
+  --soft: #9bb1b9;
+  --line: #2f4a57;
+  --signal: #5fc1d4;
+  --on-signal: #0c1c24;
+  --exposed: #f0b93a;
+  --alarm: #ff9c8f;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body, #root { height: 100%; }
+body { background: var(--ground); color: var(--ink); }
+button, input, textarea { font: inherit; color: inherit; }
+button {
+  background: none;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 0.375rem 0.75rem;
+  cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--ink); }
+button:disabled { opacity: 0.45; cursor: default; }
+:focus-visible { outline: 3px solid var(--signal); outline-offset: 2px; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+.app {
+  height: 100dvh;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+}
+.app.with-xray { grid-template-columns: minmax(0, 1fr) minmax(20rem, 26rem); }
+
+.bar {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem 1rem;
+  padding: 0.75rem 1.5rem;
+  font-size: var(--small);
+}
+.bar h1 { font-size: 1.375rem; font-weight: 750; letter-spacing: -0.02em; line-height: 1; }
+.memory, .offline { flex: 1; margin-left: 0.5rem; }
+.offline { color: var(--alarm); }
+.memory { display: flex; align-items: center; gap: 0.75rem; color: var(--soft); }
+.memory b { color: var(--ink); font-weight: 650; }
+.gauge { position: relative; flex: 0 1 14rem; height: 0.625rem; border: 1px solid var(--line); background: var(--plate); }
+.gauge i { position: absolute; inset: 0 auto 0 0; background: var(--signal); transition: width 0.4s; }
+.gauge u { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); }
+.switch { display: flex; align-items: center; gap: 0.5rem; cursor: pointer; }
+.switch input, input[type="range"] { accent-color: var(--signal); }
+.switch input { width: 1.125rem; height: 1.125rem; }
+
+main { display: flex; flex-direction: column; min-height: 0; padding: 0 1.5rem 1.25rem; }
+main > * { width: 100%; max-width: 46rem; }
+
+.welcome { margin: auto 0; padding: 1rem 0; }
+.welcome p { font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem); line-height: 1.2; font-weight: 550; letter-spacing: -0.015em; text-wrap: balance; max-width: 22em; }
+.welcome ul { list-style: none; padding: 0; margin-top: 1.5rem; display: grid; gap: 0.5rem; justify-items: start; }
+.welcome button { background: var(--plate); text-align: left; padding: 0.625rem 0.875rem; }
+
+.transcript { flex: 1; overflow-y: auto; min-height: 0; padding: 1rem 0.25rem 1.5rem 0; max-width: none; }
+article { max-width: 42rem; font-size: var(--text); line-height: 1.65; }
+article > p { white-space: pre-wrap; overflow-wrap: anywhere; }
+article.user { font-weight: 650; margin-top: 2rem; }
+article.user:first-child { margin-top: 0; }
+article.assistant { margin-top: 0.5rem; }
+
+.word { border-radius: 2px; padding-block: 0.125em; --paint: calc(var(--exposure, 0) * 100%); background: color-mix(in oklab, var(--exposed) var(--paint), transparent); }
+.word.hot { color: var(--ink-on-exposure); }
+/* On the dark film, half-strength yellow suits neither light nor dark letters. Keep weak ones dim. */
+[data-theme="dark"] .word:not(.hot) { --paint: calc(var(--exposure, 0) * 55%); }
+.assistant .word { cursor: pointer; }
+.assistant .word:hover { box-shadow: 0 2px 0 var(--signal); }
+.word.chosen { background: var(--signal); color: var(--on-signal); }
+.caret { display: inline-block; width: 0.5em; height: 1.1em; vertical-align: text-bottom; background: var(--signal); animation: blink 1s steps(2) infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+.pace { display: flex; align-items: flex-end; height: 1.75rem; margin-top: 0.75rem; max-width: 42rem; overflow: hidden; }
+.pace i { flex: 0 1 0.5rem; min-width: 1px; min-height: 2px; background: var(--line); border-right: 1px solid var(--ground); cursor: pointer; }
+.pace i:hover { background: var(--soft); }
+.pace i.chosen { background: var(--signal); }
+.facts { margin-top: 0.375rem; font-size: var(--small); color: var(--soft); }
+.problem { color: var(--alarm); padding: 0.75rem 0; }
+
+form { display: grid; grid-template-columns: 1fr auto; gap: 0.5rem; padding-top: 0.75rem; border-top: 1px solid var(--line); }
+textarea, input[type="number"] { background: var(--plate); border: 1px solid var(--line); border-radius: 3px; padding: 0.5rem 0.75rem; }
+textarea { width: 100%; resize: none; display: block; }
+::placeholder { color: var(--soft); opacity: 1; }
+.primary { background: var(--signal); border-color: var(--signal); color: var(--on-signal); font-weight: 650; padding-inline: 1.5rem; }
+details { grid-column: 1 / -1; font-size: var(--small); }
+summary { cursor: pointer; color: var(--soft); width: max-content; }
+details label { display: grid; gap: 0.25rem; margin-top: 0.75rem; max-width: 28rem; }
+small { font-size: inherit; color: var(--soft); }
+
+/* The film: one corner is cut, like the notch that marks the front of a sheet of X-ray film. */
+.xray {
+  background: var(--plate);
+  margin: 0 1.5rem 1.25rem 0;
+  padding: 1.25rem 1.5rem 2rem;
+  overflow-y: auto;
+  font-size: var(--small);
+  clip-path: polygon(0 0, calc(100% - 1.75rem) 0, 100% 1.75rem, 100% 100%, 0 100%);
+}
+.xray.empty p { max-width: 20em; font-size: 1rem; color: var(--soft); }
+.specimen { display: block; font-size: 2.5rem; line-height: 1.1; font-weight: 700; letter-spacing: -0.02em; overflow-wrap: anywhere; color: var(--signal); padding-right: 1.5rem; }
+.xray header p { margin-top: 0.375rem; font-size: 1rem; }
+.xray section { margin-top: 1.75rem; }
+.xray h3 { font-size: 1rem; font-weight: 650; }
+.xray section > p { color: var(--soft); margin-top: 0.125rem; }
+.link { border: 0; padding: 0; margin-left: 0.375rem; color: var(--signal); text-decoration: underline; }
+
+.candidates { list-style: none; padding: 0; margin-top: 0.5rem; }
+.candidates li { display: grid; grid-template-columns: 7.5rem 1fr 3.5rem; align-items: center; gap: 0.5rem; padding: 0.1875rem 0; }
+.candidates span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.candidates i { height: 0.75rem; min-width: 1px; background: color-mix(in oklab, var(--signal) 45%, var(--plate)); }
+.candidates b { font-weight: 400; text-align: right; color: var(--soft); }
+.candidates .chosen span { font-weight: 700; }
+.candidates .chosen i { background: var(--signal); }
+.candidates .chosen b { color: var(--ink); }
+
+.strata { margin-top: 0.625rem; }
+.band { display: grid; grid-template-columns: 1fr 8rem; gap: 0.75rem; border-top: 1px solid var(--line); }
+.band:last-child { border-bottom: 1px solid var(--line); }
+.band > span { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); line-height: 1.2; }
+.band.final > span { color: var(--ink); font-weight: 700; }
+.layers button { display: block; width: 100%; height: 0.875rem; padding: 2px 0; border: 0; border-radius: 0; }
+.layers i { display: block; height: 100%; background: color-mix(in oklab, var(--signal) 45%, var(--plate)); }
+.band.final .layers i { background: var(--signal); }
+.layers button:hover { background: var(--ground); }
+.layers button[aria-pressed="true"] { background: var(--exposed); }
+
+@media (max-width: 56rem) {
+  .app.with-xray { grid-template: auto minmax(0, 1fr) minmax(0, 42dvh) / minmax(0, 1fr); }
+  .bar { flex-wrap: wrap; padding: 0.625rem 1rem; }
+  .bar h1 { order: -2; margin-right: auto; }
+  .switch, .bar > button { order: -1; }
+  .memory, .offline { flex: 1 0 100%; margin: 0; }
+  .memory { justify-content: space-between; }
+  .gauge { flex: 1 1 5rem; }
+  main { padding: 0 1rem 0.75rem; }
+  .xray { margin: 0; padding: 1rem 1rem 1.5rem; }
+  .specimen { font-size: 1.875rem; }
+  .xray section { margin-top: 1.25rem; }
+  .layers button { height: 1.125rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .caret { animation: none; }
+  .gauge i { transition: none; }
+}

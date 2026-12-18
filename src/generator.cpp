@@ -145,7 +145,8 @@ bool Generator::step(const SamplingOptions& options, int limit, const std::funct
   int read = 0;  // how much of the text is right and known to the model
   while (true) {
     if (speculation_ == Speculation::Auto && draft_) certainty_ += 0.1f * (confidence(logits.subspan(right * vocab, vocab)) - certainty_);
-    const std::int32_t id = sampler_.sample(logits.subspan(right * vocab, vocab), options, written_, constraint ? &constraint->allowed() : nullptr);
+    current_logits_ = logits.subspan(right * vocab, vocab);
+    const std::int32_t id = sampler_.sample(current_logits_, options, written_, constraint ? &constraint->allowed() : nullptr);
     ++written_;
     ++written;
     read = static_cast<int>(text_.size());

@@ -28,10 +28,13 @@ function(pllm_embed name file)
     DEPENDS ${CMAKE_SOURCE_DIR}/${file} ${CMAKE_SOURCE_DIR}/cmake/embed.cmake VERBATIM)
 endfunction()
 pllm_embed(calibration_text data/calibration.txt)
+pllm_embed(web_page web/embedded/index.html)
 
 add_library(pocketllm_core STATIC
   ${CMAKE_BINARY_DIR}/embed_calibration_text.cpp
+  ${CMAKE_BINARY_DIR}/embed_web_page.cpp
   src/args.cpp
+  src/assistant.cpp
   src/calibrate.cpp
   src/chat.cpp
   src/engine.cpp
@@ -49,6 +52,8 @@ add_library(pocketllm_core STATIC
   src/quant.cpp
   src/safetensors.cpp
   src/sampler.cpp
+  src/server.cpp
+  src/socket.cpp
   src/speed.cpp
   src/thread_pool.cpp
   src/tokenizer.cpp
@@ -60,7 +65,7 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64")
 endif()
 
 if(WIN32)
-  target_link_libraries(pocketllm_core PUBLIC shell32)
+  target_link_libraries(pocketllm_core PUBLIC shell32 ws2_32)
 endif()
 
 add_executable(pocketllm src/main.cpp)
@@ -113,11 +118,20 @@ pllm_test(test_engine model)
 pllm_test(test_speculation model greedy sampled)
 pllm_test(test_json_output model)
 pllm_test(test_xray model)
-set_tests_properties(test_engine test_speculation_greedy test_speculation_sampled test_json_output test_xray PROPERTIES FIXTURES_REQUIRED converted)
+pllm_test(test_server model)
+add_executable(test_cli tests/test_cli.cpp)
+target_link_libraries(test_cli PRIVATE pocketllm_core)
+if(NOT PLLM_SANITIZE)
+  add_test(NAME test_cli COMMAND test_cli ${PLLM_DATA} ${PLLM_MODELS} $<TARGET_FILE:pocketllm>)
+  set_tests_properties(test_cli PROPERTIES LABELS model TIMEOUT 900 FIXTURES_REQUIRED converted)
+endif()
+set_tests_properties(test_engine test_speculation_greedy test_speculation_sampled test_json_output test_xray test_server PROPERTIES FIXTURES_REQUIRED converted)
 # Sanitizers use a lot of memory themselves, so limits are only tested without them, and so is quality,
 # which is about numbers and not about code paths.
 if(NOT PLLM_SANITIZE)
   pllm_test(test_memory model 135M-q4 135M-q8 360M-q4 both-q4 360M-q8)
+  pllm_test(test_app_memory model 135M 360M)
+  set_tests_properties(test_app_memory_135M test_app_memory_360M PROPERTIES FIXTURES_REQUIRED converted)
   pllm_test(test_quality model)
   set_tests_properties(test_quality PROPERTIES FIXTURES_REQUIRED converted)
   foreach(mode 135M-q4 135M-q8 360M-q4 both-q4 360M-q8)

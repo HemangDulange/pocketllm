@@ -14,7 +14,8 @@ std::vector<std::int32_t> Chat::prompt(const std::vector<ChatMessage>& messages,
   return tokenizer_.encode_chat(kept, true);
 }
 
-Reply Chat::reply(const std::vector<ChatMessage>& messages, const ReplyOptions& options, const std::function<bool(std::int32_t)>& on_token) {
+Reply Chat::reply(const std::vector<ChatMessage>& messages, const ReplyOptions& options, const std::function<bool(std::int32_t)>& on_token,
+                  const std::function<void(std::span<const std::int32_t>)>& on_start) {
   options.sampling.check();
   if (options.max_tokens < 1) throw Error("max tokens must be at least 1");
   const std::size_t system = !messages.empty() && messages[0].role == "system" ? 1 : 0;
@@ -59,6 +60,21 @@ Reply Chat::reply(const std::vector<ChatMessage>& messages, const ReplyOptions& 
 
   r.prompt_tokens = static_cast<int>(ids.size());
   r.tokens.reserve(budget);
+  if (options.seed) generator_.reseed(*options.seed);
+  // The X-ray belongs to this reply only, also if something goes wrong on the way.
+  struct Restore {
+    Chat& chat;
+    Speculation speculation;
+    ~Restore() {
+      chat.engine_.xray = nullptr;
+      chat.generator_.set_speculation(speculation);
+    }
+  } const restore{*this, generator_.speculation()};
+  if (options.xray) {
+    engine_.xray = options.xray;
+    generator_.set_speculation(Speculation::Off);
+  }
+  if (on_start) on_start(ids);
   r.reused_tokens = generator_.start(ids);
   bool done = false;
   auto finish = [&](Finish f) {
