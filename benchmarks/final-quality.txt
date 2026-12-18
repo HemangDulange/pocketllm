@@ -1,0 +1,15 @@
+# Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+PocketLLM 135M-float (269.9 MB): 19.0214
+PocketLLM 135M-q8 (143.9 MB): 19.1347
+PocketLLM 135M-q4 (94.1 MB): 20.3390
+llama.cpp 135M-f16 (270.9 MB): 19.0214
+llama.cpp 135M-Q8_0 (144.8 MB): 19.1665
+llama.cpp 135M-Q4_0 (91.7 MB): 23.7934
+llama.cpp 135M-Q4_K_M (105.5 MB): 20.0804
+PocketLLM 360M-float (724.6 MB): 14.0423
+llama.cpp 360M-f16 (725.6 MB): 14.0424
+PocketLLM 360M-q8 (385.5 MB): 14.0740
+PocketLLM 360M-q4 (238.0 MB): 14.5052
+llama.cpp 360M-Q8_0 (386.4 MB): 14.0828
+llama.cpp 360M-Q4_0 (229.1 MB): 15.9750
+llama.cpp 360M-Q4_K_M (270.6 MB): 14.3791

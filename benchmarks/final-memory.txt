@@ -1,0 +1,7 @@
+# Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+135M: PocketLLM q4: 145.5 MB
+135M: llama.cpp Q4_0: 251.2 MB
+135M: llama.cpp Q4_K_M: 215.0 MB
+360M: PocketLLM q4: 326.5 MB
+360M: llama.cpp Q4_0: 551.5 MB
+360M: llama.cpp Q4_K_M: 440.4 MB

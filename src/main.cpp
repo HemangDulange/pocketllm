@@ -50,7 +50,7 @@ constexpr const char* kUsage =
     "options for bench:\n"
     "  --prompt N --generate N --runs N --batch N --profile\n"
     "  --speculation         compare the kinds of speculation\n"
-    "  --perplexity FILE [--tokens N] [--window N]   measure quality on a text\n";
+    "  --perplexity FILE [--tokens N] [--window N] [--score-from N]   measure quality on a text\n";
 
 void print_to_stderr(const std::string& s) { std::fputs(s.c_str(), stderr); }
 
@@ -174,13 +174,14 @@ int convert_command(Args& args) {
 int perplexity_command(const std::string& text, Args& args) {
   const int tokens = args.integer("--tokens", 16384);
   const int window = args.integer("--window", 1024);
+  const int score_from = args.integer("--score-from", 0);
   const int threads = args.integer("--threads", ThreadPool::default_size());
   const std::string path = args.positional("model file");
   args.done();
   const ModelFile model(path);
   const Tokenizer tokenizer = model.tokenizer();
   const std::vector<std::int32_t> ids = tokenizer.encode(MappedFile(text).text());
-  const PerplexityResult r = measure_perplexity(model, ids, tokens, window, threads);
+  const PerplexityResult r = measure_perplexity(model, ids, tokens, window, threads, score_from);
   std::printf("%s perplexity %.4f over %d tokens, %.1f tokens/s, peak memory %s\n", format_name(model.format()), r.perplexity, r.tokens, r.tokens_per_second,
               megabytes(peak_memory()).c_str());
   return 0;
