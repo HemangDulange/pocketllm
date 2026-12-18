@@ -52,6 +52,7 @@ class Engine {
 
   int position() const { return position_; }
   int context() const { return options_.context; }
+  int logit_rows() const { return options_.logit_rows; }
   // Forgets everything after the first n tokens.
   void truncate(int n);
   const ModelFile& model() const { return model_; }

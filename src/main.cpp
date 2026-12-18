@@ -120,7 +120,7 @@ int chat_command(Args& args) {
   const EngineOptions options = plan_memory(memory, models);
   const Tokenizer tokenizer = model.tokenizer();
   Engine engine(model, options);
-  Chat chat(engine, tokenizer, static_cast<std::uint64_t>(seed));
+  Chat chat(engine, nullptr, tokenizer, static_cast<std::uint64_t>(seed), Speculation::Off);
   std::vector<ChatMessage> messages{{"system", system}};
   std::fputs("Type a message and press Enter. An empty line ends the chat.\n", stderr);
   for (std::string line; std::fputs("> ", stderr), std::getline(std::cin, line) && !line.empty();) {

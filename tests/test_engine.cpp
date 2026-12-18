@@ -78,7 +78,7 @@ static void no_allocations(const ModelFile& file, const Ids& tokens) {
   auto logits = engine.forward(tokens, Logits::Last);
   const long before = allocations;
   for (int i = 0; i < 20; ++i) {
-    const std::int32_t id = sampler.sample(logits, {0.8f, 40, 0.95f});
+    const std::int32_t id = sampler.sample(logits, {0.8f, 40, 0.95f}, static_cast<std::uint64_t>(i));
     logits = engine.forward({&id, 1}, Logits::Last);
   }
   engine.truncate(0);
@@ -112,7 +112,7 @@ static void fits_memory(const ModelFile& file) {
 
 static void long_conversation(const ModelFile& file, const Tokenizer& tokenizer) {
   Engine engine(file, {.context = 256, .batch = 32, .logit_rows = 1, .threads = 2});
-  Chat chat(engine, tokenizer, 1);
+  Chat chat(engine, nullptr, tokenizer, 1, Speculation::Off);
   std::vector<ChatMessage> messages{{"system", "You are Zork, the talking toaster."}};
   const std::string start = tokenizer.decode(tokenizer.encode_chat(messages, false));
   ReplyOptions options;
@@ -122,10 +122,12 @@ static void long_conversation(const ModelFile& file, const Tokenizer& tokenizer)
     const std::string question = "Question number " + std::to_string(turn) + ": tell me something about the number " + std::to_string(turn * 37) + ".";
     messages.push_back({"user", question});
     const Reply r = chat.reply(messages, options, [](std::int32_t) { return true; });
-    const std::string seen = tokenizer.decode(chat.context_tokens());
+    const std::string seen = tokenizer.decode(chat.generator().text());
     CHECK(seen.starts_with(start));
     CHECK(seen.find(question) != std::string::npos);
-    CHECK(chat.context_tokens().size() <= 256 && static_cast<int>(chat.context_tokens().size()) == engine.position());
+    CHECK(chat.generator().text().size() <= 257 && static_cast<int>(chat.generator().text().size()) == engine.position() + 1);
+    // As long as nothing was dropped, everything up to the last answer is still in memory.
+    if (turn > 0 && r.dropped_messages == 0) CHECK(r.reused_tokens > r.prompt_tokens / 2);
     CHECK((seen.find("Question number 0:") != std::string::npos) == (r.dropped_messages == 0));
     CHECK(r.dropped_messages % 2 == 0);
     dropped = r.dropped_messages;
@@ -140,7 +142,7 @@ static void long_conversation(const ModelFile& file, const Tokenizer& tokenizer)
   bool dropped_midway = false, filled = false;
   for (int attempt = 0; attempt < 20 && !(dropped_midway && filled); ++attempt) {
     const Reply r = chat.reply(story, options, [](std::int32_t) { return true; });
-    const std::string seen = tokenizer.decode(chat.context_tokens());
+    const std::string seen = tokenizer.decode(chat.generator().text());
     CHECK(seen.starts_with(start));
     CHECK(seen.find("dragon.") != std::string::npos);
     if (r.dropped_messages > 0) {

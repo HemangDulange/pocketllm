@@ -36,7 +36,9 @@ add_library(pocketllm_core STATIC
   src/chat.cpp
   src/engine.cpp
   src/float_model.cpp
+  src/generator.cpp
   src/json.cpp
+  src/json_schema.cpp
   src/kernels_avx2.cpp
   src/kernels_portable.cpp
   src/mapped_file.cpp
@@ -99,6 +101,7 @@ pllm_test(test_kernels unit)
 pllm_test(test_sampler unit)
 pllm_test(test_thread_pool unit)
 pllm_test(test_tokenizer model)
+pllm_test(test_json_schema model)
 pllm_test(test_real_files model)
 pllm_test(test_model_file model)
 pllm_test(test_float_model model 135M 360M)
@@ -107,7 +110,9 @@ pllm_test(test_float_model model 135M 360M)
 pllm_test(prepare_models model)
 set_tests_properties(prepare_models PROPERTIES FIXTURES_SETUP converted)
 pllm_test(test_engine model)
-set_tests_properties(test_engine PROPERTIES FIXTURES_REQUIRED converted)
+pllm_test(test_speculation model greedy sampled)
+pllm_test(test_json_output model)
+set_tests_properties(test_engine test_speculation_greedy test_speculation_sampled test_json_output PROPERTIES FIXTURES_REQUIRED converted)
 # Sanitizers use a lot of memory themselves, so limits are only tested without them, and so is quality,
 # which is about numbers and not about code paths.
 if(NOT PLLM_SANITIZE)

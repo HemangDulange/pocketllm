@@ -53,7 +53,7 @@ static void body() {
     const std::size_t prompt = static_cast<std::size_t>(options.context - 40);
     auto logits = engine.forward(std::span(ids).first(prompt), Logits::Last);
     while (engine.position() < engine.context()) {
-      const std::int32_t id = sampler.sample(logits, {0.8f, 0, 0.95f});
+      const std::int32_t id = sampler.sample(logits, {0.8f, 0, 0.95f}, static_cast<std::uint64_t>(engine.position()));
       logits = engine.forward({&id, 1}, Logits::Last);
     }
     CHECK(engine.position() == options.context);

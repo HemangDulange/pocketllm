@@ -11,6 +11,14 @@ namespace {
 // Ties are broken by id, so the result never depends on the sort algorithm.
 bool more_likely(const Candidate& a, const Candidate& b) { return a.p != b.p ? a.p > b.p : a.id < b.id; }
 
+// Scrambles a number so that neighbouring inputs give unrelated outputs (the finalizer of splitmix64).
+std::uint64_t scramble(std::uint64_t x) {
+  x += 0x9E3779B97F4A7C15u;
+  x = (x ^ (x >> 30)) * 0xBF58476D1CE4E5B9u;
+  x = (x ^ (x >> 27)) * 0x94D049BB133111EBu;
+  return x ^ (x >> 31);
+}
+
 }  // namespace
 
 void SamplingOptions::check() const {
@@ -19,22 +27,29 @@ void SamplingOptions::check() const {
   if (!(top_p > 0.0f && top_p <= 1.0f)) throw Error("top-p must be above 0 and at most 1");
 }
 
-std::int32_t Sampler::argmax(std::span<const float> logits) {
-  return static_cast<std::int32_t>(std::max_element(logits.begin(), logits.end()) - logits.begin());
+std::int32_t Sampler::argmax(std::span<const float> logits, const TokenMask* allowed) {
+  if (!allowed) return static_cast<std::int32_t>(std::max_element(logits.begin(), logits.end()) - logits.begin());
+  std::int32_t best = -1;
+  for (std::int32_t i = 0; i < static_cast<std::int32_t>(logits.size()); ++i)
+    if ((*allowed)[i] && (best < 0 || logits[static_cast<std::size_t>(i)] > logits[static_cast<std::size_t>(best)])) best = i;
+  if (best < 0) throw Error("internal error: no token is allowed here");
+  return best;
 }
 
-std::span<const Candidate> Sampler::distribution(std::span<const float> logits, const SamplingOptions& options) {
+std::span<const Candidate> Sampler::distribution(std::span<const float> logits, const SamplingOptions& options, const TokenMask* allowed) {
   if (logits.size() != work_.size()) throw Error("sampler was made for another vocabulary size");
   if (options.greedy()) {
-    work_[0] = {argmax(logits), 1.0f};
+    work_[0] = {argmax(logits, allowed), 1.0f};
     return {work_.data(), 1};
   }
-  std::size_t n = logits.size();
-  for (std::size_t i = 0; i < n; ++i) work_[i] = {static_cast<std::int32_t>(i), logits[i]};
+  std::size_t n = 0;
+  for (std::size_t i = 0; i < logits.size(); ++i)
+    if (!allowed || (*allowed)[static_cast<std::int32_t>(i)]) work_[n++] = {static_cast<std::int32_t>(i), logits[i]};
+  if (n == 0) throw Error("internal error: no token is allowed here");
   const auto begin = work_.begin();
   if (options.top_k > 0 && static_cast<std::size_t>(options.top_k) < n) {
+    std::nth_element(begin, begin + options.top_k - 1, begin + static_cast<std::ptrdiff_t>(n), more_likely);
     n = static_cast<std::size_t>(options.top_k);
-    std::nth_element(begin, begin + options.top_k - 1, work_.end(), more_likely);
   }
   const auto kept = std::span(work_).first(n);
 
@@ -55,24 +70,25 @@ std::span<const Candidate> Sampler::distribution(std::span<const float> logits, 
     n = 0;
     for (auto it = begin; it != end && total < static_cast<double>(options.top_p); ++it, ++n) total += it->p;
     for (std::size_t i = 0; i < n; ++i) work_[i].p = static_cast<float>(work_[i].p / total);
-  } else {
-    std::sort(begin, begin + static_cast<std::ptrdiff_t>(n), more_likely);
   }
   return {work_.data(), n};
 }
 
-std::int32_t Sampler::pick(std::span<const Candidate> candidates, double uniform) {
-  double total = 0;
+std::int32_t Sampler::sample(std::span<const float> logits, const SamplingOptions& options, std::uint64_t index, const TokenMask* allowed) {
+  const auto candidates = distribution(logits, options, allowed);
+  if (candidates.size() == 1) return candidates[0].id;
+  // A race: token i arrives after an exponentially distributed time with rate p(i). The first one
+  // to arrive is token i with probability exactly p(i).
+  const std::uint64_t place = scramble(seed_ ^ scramble(index));
+  std::int32_t winner = -1;
+  double best = INFINITY;
   for (const Candidate& c : candidates) {
-    total += c.p;
-    if (uniform < total) return c.id;
+    if (c.p <= 0) continue;
+    const double uniform = (static_cast<double>(scramble(place + static_cast<std::uint64_t>(c.id)) >> 11) + 0.5) * 0x1.0p-53;  // in (0, 1)
+    const double arrival = -std::log(uniform) / static_cast<double>(c.p);
+    if (arrival < best || (arrival == best && c.id < winner)) best = arrival, winner = c.id;
   }
-  return candidates.front().id;  // rounding left the total just below 1
-}
-
-std::int32_t Sampler::sample(std::span<const float> logits, const SamplingOptions& options) {
-  const auto candidates = distribution(logits, options);
-  return options.greedy() ? candidates[0].id : pick(candidates, random_.uniform());
+  return winner;
 }
 
 }  // namespace pllm

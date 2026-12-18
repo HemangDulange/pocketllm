@@ -1,5 +1,8 @@
 #include "chat.h"
 
+#include <algorithm>
+#include <optional>
+
 #include "error.h"
 
 namespace pllm {
@@ -11,11 +14,6 @@ std::vector<std::int32_t> Chat::prompt(const std::vector<ChatMessage>& messages,
   return tokenizer_.encode_chat(kept, true);
 }
 
-std::span<const float> Chat::feed(std::span<const std::int32_t> tokens) {
-  in_context_.insert(in_context_.end(), tokens.begin(), tokens.end());
-  return engine_.forward(tokens, Logits::Last);
-}
-
 Reply Chat::reply(const std::vector<ChatMessage>& messages, const ReplyOptions& options, const std::function<bool(std::int32_t)>& on_token) {
   options.sampling.check();
   if (options.max_tokens < 1) throw Error("max tokens must be at least 1");
@@ -24,7 +22,7 @@ Reply Chat::reply(const std::vector<ChatMessage>& messages, const ReplyOptions& 
   std::size_t last_user = messages.size() - 1;
   while (last_user > system && messages[last_user].role != "user") --last_user;
 
-  const std::size_t context = static_cast<std::size_t>(engine_.context());
+  const std::size_t context = static_cast<std::size_t>(generator_.engine().context());
   std::size_t first = system;
   std::vector<std::int32_t> ids = prompt(messages, first);
   Reply r;
@@ -45,41 +43,60 @@ Reply Chat::reply(const std::vector<ChatMessage>& messages, const ReplyOptions& 
   if (ids.size() + room > context) drop_turns(context / 2);
   if (ids.size() >= context)
     throw Error("the message is too long: the prompt has " + std::to_string(ids.size()) + " tokens, but the context holds only " + std::to_string(context));
-  r.prompt_tokens = static_cast<int>(ids.size());
-  r.tokens.reserve(static_cast<std::size_t>(options.max_tokens));
 
-  auto restart = [&] {
-    engine_.truncate(0);
-    in_context_.clear();
-    in_context_.reserve(context);
-    return feed(ids);
+  // Can this text be written with so many tokens? A token has at least one byte, so short texts
+  // need no closer look.
+  auto fits = [&](const std::string& text, std::size_t tokens) { return text.size() <= tokens || tokenizer_.encode(text, false).size() <= tokens; };
+
+  // JSON has to be finished within this call, so there the context counts as part of the budget.
+  std::size_t budget = static_cast<std::size_t>(options.max_tokens);
+  std::optional<JsonConstraint> constraint;
+  if (options.schema) {
+    constraint.emplace(*options.schema, tokenizer_, sorted_);
+    budget = std::min(budget, context - ids.size());
+    if (!fits(constraint->completion(), budget)) throw Error("there is not enough room for any answer that follows the JSON schema; allow more tokens");
+  }
+
+  r.prompt_tokens = static_cast<int>(ids.size());
+  r.tokens.reserve(budget);
+  r.reused_tokens = generator_.start(ids);
+  bool done = false;
+  auto finish = [&](Finish f) {
+    r.finish = f;
+    done = true;
+    return false;
   };
-  auto logits = restart();
-  while (true) {
-    const std::int32_t id = sampler_.sample(logits, options.sampling);
-    if (id == tokenizer_.end_of_turn() || id == tokenizer_.end_of_text()) {
-      r.finish = Finish::EndOfTurn;
-      break;
+  auto receive = [&](std::int32_t id) {
+    if (id == tokenizer_.end_of_turn() || id == tokenizer_.end_of_text()) return finish(Finish::EndOfTurn);
+    if (constraint && !fits(constraint->completion(id), budget - r.tokens.size() - 1)) {
+      // After this token there would be no room for the rest, so write the shortest ending instead.
+      generator_.take_back();
+      for (const std::int32_t t : tokenizer_.encode(constraint->completion(), false)) {
+        generator_.append(t);
+        r.tokens.push_back(t);
+        if (!on_token(t)) return finish(Finish::Stopped);
+      }
+      return finish(Finish::MaxTokens);
     }
     r.tokens.push_back(id);
-    if (!on_token(id)) {
-      r.finish = Finish::Stopped;
-      break;
+    if (!on_token(id)) return finish(Finish::Stopped);
+    if (constraint) {
+      constraint->accept(id);
+      if (constraint->finished()) return finish(Finish::EndOfTurn);
     }
-    if (r.tokens.size() == static_cast<std::size_t>(options.max_tokens)) {
-      r.finish = Finish::MaxTokens;
-      break;
+    return r.tokens.size() < budget || finish(Finish::MaxTokens);
+  };
+  while (!done) {
+    if (generator_.text().size() > context) {
+      if (!drop_turns(context / 2)) {
+        r.finish = Finish::ContextFull;
+        break;
+      }
+      std::vector<std::int32_t> text = ids;
+      text.insert(text.end(), r.tokens.begin(), r.tokens.end());
+      generator_.start(text);
     }
-    if (static_cast<std::size_t>(engine_.position()) < context) {
-      logits = feed({&id, 1});
-      continue;
-    }
-    if (!drop_turns(context / 2)) {
-      r.finish = Finish::ContextFull;
-      break;
-    }
-    restart();
-    logits = feed(r.tokens);
+    generator_.step(options.sampling, static_cast<int>(budget - r.tokens.size()), receive, constraint ? &*constraint : nullptr);
   }
   r.dropped_messages = static_cast<int>(first - system);
   return r;
