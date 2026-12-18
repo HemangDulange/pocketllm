@@ -4,7 +4,7 @@
 - [x] Phase 2: Float model
 - [x] Phase 3: Compression and memory
 - [x] Phase 4: Speed
-- [ ] Phase 5: Smart decoding
+- [x] Phase 5: Smart decoding
 - [ ] Phase 6: App
 - [ ] Phase 7: Browser demo
 - [ ] Phase 8: Finish
@@ -64,6 +64,17 @@ Same machine, `benchmarks/speedup.txt` (64 prompt and 32 generated tokens):
 - `test_kernels`: AVX2 and portable results are bit-identical. `test_engine`: so are results for 1, 2, 3 and 8 threads
   and for batches of 1, 2, 7, 32 and 64 tokens.
 - The Windows exe has no AVX-512 instructions (`tools/check_windows_exe.sh`) and passes the kernel and thread tests under wine.
+
+## Phase 5 evidence
+
+- `test_speculation greedy`: 200 prompts x 32 tokens, the same output with draft, lookup and without (auto: 40 prompts).
+- `test_speculation sampled`: 60 seeds give exactly the same text as normal sampling; over 1,500 seeds the second token
+  follows the exact distribution (chi-square 15.1 for 29 groups, expected about 28).
+- `test_json_output`: 1,100 generations over 20 schemas all parse and validate with an independent validator; 108 of them
+  hit the token limit and were completed. `test_json_schema`: 500 random walks without a model.
+- `benchmarks/speculation.txt` (360M with the 135M draft, 2 threads): the draft alone ranges from 0.78x (question, sampled)
+  to 1.32x (code, greedy); auto ranges from 0.97x to 1.23x. Speculation is a small gain here, because the 135M model is
+  only 2.7 times smaller than the 360M model.
 
 ## Notes for next session
 

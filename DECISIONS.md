@@ -47,3 +47,16 @@ One line of reason each, newest phase last.
 - **At most 8 threads by default**: generation is limited by memory speed, not by arithmetic.
 - **Batches of 32 prompt tokens**: 64 was only 3% faster and needs more working memory.
 - **Memory limits are measured with 6 threads**, as on the target laptop, although the test machine has 2 cores.
+
+## Phase 5
+
+- **Random numbers depend only on seed, position and token**: a guess is kept exactly when the model itself would have drawn the same token, so sampled output with speculation is identical to normal sampling, not just equal on average. Sharing the numbers with the draft also makes both models agree more often.
+- **The draft stops guessing when its best token is below 60%**: making a guess costs about a quarter of a token and checking it a fifth, so doubtful guesses lose time.
+- **"Auto" measures each way and uses the fastest; the draft only gets a chance while the main model is sure of itself (over 80% on average)**: on free text the draft model made generation up to 22% slower on the test machine.
+- **The draft model is off unless `--draft` is given**: it costs 146 MB and helps mainly with code and lists.
+- **JSON schemas are enforced byte by byte with a state machine over all tokens**, not by retrying: every output is valid on the first try.
+- **When the token budget runs low, the machine writes the shortest valid ending itself**: "always valid" must also hold for small token limits.
+- **Unsupported schema rules (such as `pattern`) are refused**: ignoring them would silently break the promise.
+- **Only properties named in the schema are written**, also when additionalProperties is true: that is valid for every such schema.
+- **Whole numbers have at most 15 digits**: more are not exact in JavaScript and many other JSON readers.
+- **Sanitizer builds use a few prompts per test, release builds 200 prompts, 1,500 seeds and 1,100 JSON generations.**

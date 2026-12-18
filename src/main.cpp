@@ -2,6 +2,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -81,10 +82,20 @@ int bench_command(Args& args) {
   const int generate = args.integer("--generate", 64);
   const int runs = args.integer("--runs", 3);
   const bool profile = args.flag("--profile");
+  const bool speculation = args.flag("--speculation");
+  const std::string draft_path = args.option("--draft", "");
   const MemoryOptions memory(args);
   const std::string path = args.positional("model file");
   args.done();
   const ModelFile model(path);
+  if (speculation) {
+    const std::optional<ModelFile> draft = draft_path.empty() ? std::nullopt : std::optional<ModelFile>(std::in_place, draft_path);
+    std::vector<const ModelFile*> both{&model};
+    if (draft) both.push_back(&*draft);
+    print_speculation_speed(model, draft ? &*draft : nullptr, plan_memory(memory, both), generate);
+    std::printf("peak memory %s\n", megabytes(peak_memory()).c_str());
+    return 0;
+  }
   const ModelFile* const models[] = {&model};
   Engine engine(model, plan_memory(memory, models));
   Profile times;
@@ -112,15 +123,25 @@ int chat_command(Args& args) {
   reply.sampling.check();
   const int seed = args.integer("--seed", 1);
   const std::string system = args.option("--system", std::string(Tokenizer::kDefaultSystem));
-  const MemoryOptions memory(args);
+  const std::string draft_path = args.option("--draft", "");
+  const Speculation speculation = parse_speculation(args.option("--speculation", "auto"));
+  const std::string schema_path = args.option("--schema", "");
+  MemoryOptions memory(args);
+  if (speculation != Speculation::Off) memory.wanted.logit_rows = kMaxGuesses + 1;
   const std::string path = args.positional("model file");
   args.done();
+  std::optional<Schema> schema;
+  if (!schema_path.empty()) reply.schema = &schema.emplace(Json::parse(MappedFile(schema_path).text()));
   const ModelFile model(path);
-  const ModelFile* const models[] = {&model};
+  const std::optional<ModelFile> draft = draft_path.empty() ? std::nullopt : std::optional<ModelFile>(std::in_place, draft_path);
+  std::vector<const ModelFile*> models{&model};
+  if (draft) models.push_back(&*draft);
   const EngineOptions options = plan_memory(memory, models);
   const Tokenizer tokenizer = model.tokenizer();
   Engine engine(model, options);
-  Chat chat(engine, nullptr, tokenizer, static_cast<std::uint64_t>(seed), Speculation::Off);
+  std::optional<Engine> draft_engine;
+  if (draft) draft_engine.emplace(*draft, options);
+  Chat chat(engine, draft ? &*draft_engine : nullptr, tokenizer, static_cast<std::uint64_t>(seed), speculation);
   std::vector<ChatMessage> messages{{"system", system}};
   std::fputs("Type a message and press Enter. An empty line ends the chat.\n", stderr);
   for (std::string line; std::fputs("> ", stderr), std::getline(std::cin, line) && !line.empty();) {
@@ -144,10 +165,12 @@ int chat_command(Args& args) {
 constexpr const char* kUsage =
     "usage:\n"
     "  pocketllm chat [--max-ram MB] [--context TOKENS] [--system TEXT] [--temperature T] [--top-k K] [--top-p P]\n"
-    "                 [--max-tokens N] [--seed N] [--threads N] MODEL.pllm\n"
+    "                 [--max-tokens N] [--seed N] [--threads N] [--draft SMALL_MODEL.pllm] [--schema SCHEMA.json]\n"
+    "                 [--speculation auto|draft|lookup|off] MODEL.pllm\n"
     "  pocketllm convert [--format q4|q8|float] MODEL_FOLDER OUTPUT.pllm\n"
     "  pocketllm bench [--prompt N] [--generate N] [--runs N] [--profile] [--threads N] [--batch N] [--max-ram MB]\n"
     "                  [--context TOKENS] MODEL.pllm\n"
+    "  pocketllm bench --speculation [--draft SMALL_MODEL.pllm] [--generate N] MODEL.pllm\n"
     "  pocketllm bench --perplexity TEXT_FILE [--tokens N] [--window N] [--threads N] MODEL.pllm\n";
 
 }  // namespace

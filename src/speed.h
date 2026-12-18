@@ -13,4 +13,7 @@ struct SpeedResult {
 // Reads prompt_tokens tokens, then generates `new_tokens` more. Returns the median of `runs` runs.
 SpeedResult measure_speed(Engine& engine, int prompt_tokens, int new_tokens, int runs);
 
+// Compares the kinds of speculation on a few typical tasks and prints a table. `draft` may be null.
+void print_speculation_speed(const ModelFile& model, const ModelFile* draft, EngineOptions options, int tokens);
+
 }  // namespace pllm

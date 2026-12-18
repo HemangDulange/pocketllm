@@ -1,0 +1,14 @@
+# Speed with speculative decoding: 360M 4-bit model, 135M 4-bit model as draft. Machine: Intel(R) Xeon(R) Processor @ 2.10GHz, 2 cores, 8 GB RAM, Linux, cloud workspace
+greedy          off                     lookup                  draft                   auto                  
+question         51.8/s 1.00x   0% right   54.7/s 1.06x  20% right   46.1/s 0.89x  67% right   54.5/s 1.05x  33% right
+story            49.5/s 1.00x   0% right   54.3/s 1.10x  32% right   45.9/s 0.93x  84% right   51.5/s 1.04x  33% right
+code             50.1/s 1.00x   0% right   56.2/s 1.12x  46% right   66.1/s 1.32x  87% right   61.5/s 1.23x  92% right
+rewrite list     47.4/s 1.00x   0% right   45.3/s 0.95x  32% right   43.6/s 0.92x  79% right   49.1/s 1.04x  82% right
+edit code        47.5/s 1.00x   0% right   53.6/s 1.13x  43% right   53.9/s 1.13x  82% right   53.6/s 1.13x  61% right
+temperature 0.7  off                     lookup                  draft                   auto                  
+question         50.9/s 1.00x   0% right   50.3/s 0.99x   0% right   39.5/s 0.78x  81% right   49.2/s 0.97x   0% right
+story            49.7/s 1.00x   0% right   52.0/s 1.05x  28% right   42.8/s 0.86x  73% right   50.6/s 1.02x  32% right
+code             50.0/s 1.00x   0% right   53.9/s 1.08x  47% right   57.5/s 1.15x  84% right   51.1/s 1.02x  78% right
+rewrite list     43.9/s 1.00x   0% right   51.7/s 1.18x  31% right   50.0/s 1.14x  84% right   44.6/s 1.02x  78% right
+edit code        51.1/s 1.00x   0% right   53.2/s 1.04x  37% right   52.8/s 1.03x  80% right   51.7/s 1.01x  80% right
+peak memory 360.1 MB

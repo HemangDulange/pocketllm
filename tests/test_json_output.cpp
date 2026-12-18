@@ -19,6 +19,7 @@ static void body() {
       const Json json = Json::parse(text);
       const Schema schema(json);
       for (const char* request : requests) {
+        if (test::kFewer && total % 2 == 0 && request != requests[0]) break;  // one or two per schema under sanitizers
         ReplyOptions options;
         options.schema = &schema;
         // From greedy to almost random, with short and long budgets.

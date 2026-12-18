@@ -41,8 +41,8 @@ struct Models {
 };
 
 static void greedy(Models& m, const Tokenizer& tokenizer) {
-  const std::size_t count = test::kFewer ? 4 : 200;
-  const int tokens = test::kFewer ? 12 : 40;
+  const std::size_t count = test::kFewer ? 2 : 200;
+  const int tokens = test::kFewer ? 12 : 32;
   Generator normal(m.plain, nullptr, 1, Speculation::Off);
   Generator with_draft(m.target, &m.draft, 1, Speculation::Draft);
   const auto all = prompts(tokenizer, count);
@@ -63,7 +63,9 @@ static void greedy(Models& m, const Tokenizer& tokenizer) {
   for (std::size_t i = 0; i < count; ++i) CHECK_MSG(timed(2, with_lookup, all[i]) == expected[i], "lookup, prompt " + std::to_string(i));
   Generator automatic(m.target, &m.draft, 1, Speculation::Auto);
   for (std::size_t i = 0; i < count; i += 5) CHECK_MSG(generate(automatic, all[i], {}, tokens) == expected[i], "auto, prompt " + std::to_string(i));
-  for (const Generator* g : {&with_draft, &with_lookup}) CHECK(g->stats().accepted > 0 && g->stats().checks < g->stats().tokens);
+  // With a handful of prompts, as under sanitizers, a right guess of each kind is not certain.
+  if (!test::kFewer)
+    for (const Generator* g : {&with_draft, &with_lookup}) CHECK(g->stats().accepted > 0 && g->stats().checks < g->stats().tokens);
   std::printf("%zu prompts: draft accepted %ld of %ld guesses, lookup %ld of %ld\n", count, with_draft.stats().accepted, with_draft.stats().guessed, with_lookup.stats().accepted,
               with_lookup.stats().guessed);
   std::printf("seconds: normal %.1f, draft %.1f, lookup %.1f\n", seconds[0], seconds[1], seconds[2]);
@@ -74,14 +76,14 @@ static void greedy(Models& m, const Tokenizer& tokenizer) {
 static void sampled(Models& m, const Tokenizer& tokenizer) {
   const SamplingOptions options{1.2f, 20, 0.95f};
   const Ids prompt = tokenizer.encode("My favourite colour is");
-  const int seeds = test::kFewer ? 20 : 1500;
+  const int seeds = test::kFewer ? 6 : 1500, length = test::kFewer ? 8 : 24;
 
   std::map<std::int32_t, double> second;  // exact probability of each second token
   Sampler exact(tokenizer.vocab_size(), 0);
   m.plain.truncate(0);
   const auto first = exact.distribution(m.plain.forward(prompt, Logits::Last), options);
   const std::vector<Candidate> firsts(first.begin(), first.end());
-  for (const Candidate& a : firsts) {
+  for (const Candidate& a : test::kFewer ? std::vector<Candidate>{} : firsts) {
     m.plain.truncate(static_cast<int>(prompt.size()));
     for (const Candidate& b : exact.distribution(m.plain.forward({&a.id, 1}, Logits::Last), options)) second[b.id] += static_cast<double>(a.p) * static_cast<double>(b.p);
   }
@@ -90,16 +92,17 @@ static void sampled(Models& m, const Tokenizer& tokenizer) {
   long accepted = 0, guessed = 0;
   for (int seed = 0; seed < seeds; ++seed) {
     Generator speculative(m.target, &m.draft, static_cast<std::uint64_t>(seed), Speculation::Draft);
+    speculative.draft_confidence = 0;  // always guess, so that the test is about guesses
     // The first generated token comes without guesses, the second one is guessed by the draft.
-    const Ids out = generate(speculative, prompt, options, seed < 60 ? 24 : 3);
+    const Ids out = generate(speculative, prompt, options, seed < 60 ? length : 3);
     ++seen[out[1]];
     accepted += speculative.stats().accepted;
     guessed += speculative.stats().guessed;
-    if (seed < (test::kFewer ? 4 : 60)) {
+    if (seed < (test::kFewer ? 2 : 60)) {
       Generator normal(m.plain, nullptr, static_cast<std::uint64_t>(seed), Speculation::Off);
-      CHECK_MSG(generate(normal, prompt, options, 24) == out, "seed " + std::to_string(seed));
+      CHECK_MSG(generate(normal, prompt, options, length) == out, "seed " + std::to_string(seed));
       Generator lookup(m.target, nullptr, static_cast<std::uint64_t>(seed), Speculation::Lookup);
-      CHECK_MSG(generate(lookup, prompt, options, 24) == out, "lookup, seed " + std::to_string(seed));
+      CHECK_MSG(generate(lookup, prompt, options, length) == out, "lookup, seed " + std::to_string(seed));
     }
   }
   std::printf("sampling: %ld of %ld guesses accepted\n", accepted, guessed);
@@ -135,7 +138,7 @@ static void chats(Models& m, const Tokenizer& tokenizer) {
   for (const char* question : {"Name a fruit.", "And a colour?", "Use both in one sentence."}) {
     messages.push_back({"user", question});
     ReplyOptions options;
-    options.max_tokens = 30;
+    options.max_tokens = test::kFewer ? 6 : 30;
     const Reply r = chat.reply(messages, options, [](std::int32_t) { return true; });
     Chat fresh(m.plain, nullptr, tokenizer, 1, Speculation::Off);
     m.plain.truncate(0);

@@ -51,6 +51,8 @@ class Generator {
   // Changes the end of the text by hand.
   void append(std::int32_t token) { text_.push_back(token); }
   void take_back() { text_.pop_back(); }
+  // The draft stops guessing when its own best token is less likely than this.
+  float draft_confidence = 0.6f;
   const GeneratorStats& stats() const { return stats_; }
   const Engine& engine() const { return target_; }
 
@@ -60,7 +62,7 @@ class Generator {
   struct Choice {
     double seconds[kWays] = {};
     int tries[kWays] = {};
-    int turns = 0;
+    int turns = 0, retry = 32;
   };
   Way choose(bool repeated);
   std::size_t find_repetition(int guesses);
@@ -74,6 +76,8 @@ class Generator {
   std::vector<std::int32_t> guesses_;
   std::uint64_t written_ = 0;  // tokens written since the start of the program; the place in the random sequence
   Choice choices_[2];
+  float certainty_ = 0.5f;  // how sure the main model was about its recent tokens, on average
+  int lookup_length_ = 4;  // guesses per repetition: more after success, fewer after failure
   GeneratorStats stats_;
 };
 
