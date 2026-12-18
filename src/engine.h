@@ -23,6 +23,25 @@ struct EngineOptions {
 
 enum class Logits { None, Last, All };
 
+// A look inside the model while it computes the last token of a call to forward().
+struct XRay {
+  XRay(const ModelConfig& c, int max_context)
+      : context(max_context), attention(static_cast<std::size_t>(c.layers) * static_cast<std::size_t>(max_context)),
+        heads(static_cast<std::size_t>(c.kv_heads) * static_cast<std::size_t>(max_context)), guess(static_cast<std::size_t>(c.layers)), guess_p(guess.size()) {}
+
+  // How much the token looked at each earlier token (and itself) in this layer, averaged over all
+  // heads. Adds up to 1.
+  std::span<const float> layer_attention(int layer) const { return std::span(attention).subspan(static_cast<std::size_t>(layer) * static_cast<std::size_t>(context), static_cast<std::size_t>(positions)); }
+
+  int context;
+  int positions = 0;             // tokens in the context, including the last one
+  std::vector<float> attention;  // [layer][position]
+  std::vector<float> heads;      // working memory, [kv head][position]
+  // The token that the model would choose if it stopped after this layer, and its probability.
+  std::vector<std::int32_t> guess;
+  std::vector<float> guess_p;
+};
+
 // Where the time goes, in seconds. Filled in when Engine::profile is set.
 struct Profile {
   double embed = 0, norm = 0, attention_matrices = 0, cache = 0, attend = 0, ffn_matrices = 0, logits = 0;
@@ -57,6 +76,8 @@ class Engine {
   void truncate(int n);
   const ModelFile& model() const { return model_; }
   Profile* profile = nullptr;
+  // If set, forward() with Logits::Last also fills in the X-ray. This makes it several times slower.
+  XRay* xray = nullptr;
 
   // Runs a single layer on the hidden states of up to `batch` tokens, in place, as if they started
   // at `position`. `capture` sees the input of every matrix product. Used by the converter.
@@ -92,8 +113,11 @@ class Engine {
   void normalize(const float* weight, int n);
   void add_to_states(const float* y, int n);
 
-  void run_batch(std::span<const std::int32_t> tokens);
-  void attention(const LayerWeights& w, int layer, int n);
+  void run_batch(std::span<const std::int32_t> tokens, bool look_inside);
+  void attention(const LayerWeights& w, int layer, int n, bool look_inside);
+  void guess_after_layer(int layer, int n);
+  // Computes logits for the hidden states of the tokens [first, n) into the given rows.
+  void output_layer(int first, int n, float* rows);
   void feed_forward(const LayerWeights& w, int n);
 
   const ModelFile& model_;

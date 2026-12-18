@@ -112,7 +112,8 @@ set_tests_properties(prepare_models PROPERTIES FIXTURES_SETUP converted)
 pllm_test(test_engine model)
 pllm_test(test_speculation model greedy sampled)
 pllm_test(test_json_output model)
-set_tests_properties(test_engine test_speculation_greedy test_speculation_sampled test_json_output PROPERTIES FIXTURES_REQUIRED converted)
+pllm_test(test_xray model)
+set_tests_properties(test_engine test_speculation_greedy test_speculation_sampled test_json_output test_xray PROPERTIES FIXTURES_REQUIRED converted)
 # Sanitizers use a lot of memory themselves, so limits are only tested without them, and so is quality,
 # which is about numbers and not about code paths.
 if(NOT PLLM_SANITIZE)

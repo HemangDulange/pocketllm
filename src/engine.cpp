@@ -105,7 +105,7 @@ void Engine::run_layer(int layer, std::span<float> states, int position, const C
   position_ = position;
   capture_ = &capture;
   std::copy(states.begin(), states.end(), b_.x.begin());
-  attention(model_.layers()[z(layer)], layer, n);
+  attention(model_.layers()[z(layer)], layer, n, false);
   feed_forward(model_.layers()[z(layer)], n);
   std::copy_n(b_.x.begin(), states.size(), states.begin());
   capture_ = nullptr;
@@ -174,7 +174,7 @@ void Engine::multiply(std::span<const Product> products, const float* x, int cou
   });
 }
 
-void Engine::attention(const LayerWeights& w, int layer, int n) {
+void Engine::attention(const LayerWeights& w, int layer, int n, bool look_inside) {
   const std::size_t h = z(config_.hidden), kv = z(config_.kv_dim()), d = z(config_.head_dim()), context = z(options_.context);
   normalize(w.attn_norm, n);
   {
@@ -214,8 +214,26 @@ void Engine::attention(const LayerWeights& w, int layer, int n) {
         const std::size_t group = z(t) * h + i * z(share) * d;
         kernels_.attend({&b_.keys[history], &b_.values[history], position_ + t + 1, config_.head_dim(), share, &b_.q[group], &b_.mixed[group],
                          &b_.scores[z(thread) * scores_per_thread(config_, options_)]});
+        if (look_inside && t == n - 1) {
+          // Add up the heads of this group. `scores` has one row per head, padded to 8 entries.
+          const std::size_t positions = z(position_ + n), row = (positions + 7) / 8 * 8;
+          const float* scores = &b_.scores[z(thread) * scores_per_thread(config_, options_)];
+          float* sum = &xray->heads[i * z(xray->context)];
+          std::fill_n(sum, positions, 0.0f);
+          for (std::size_t s = 0; s < z(share); ++s)
+            for (std::size_t p = 0; p < positions; ++p) sum[p] += scores[s * row + p];
+        }
       }
     });
+    if (look_inside) {
+      xray->positions = position_ + n;
+      float* mean = &xray->attention[z(layer) * z(xray->context)];
+      for (std::size_t p = 0; p < z(xray->positions); ++p) {
+        float sum = 0;
+        for (std::size_t i = 0; i < z(config_.kv_heads); ++i) sum += xray->heads[i * z(xray->context) + p];
+        mean[p] = sum / static_cast<float>(config_.heads);
+      }
+    }
   }
 
   const Timer timer(profile, &Profile::attention_matrices);
@@ -234,7 +252,25 @@ void Engine::feed_forward(const LayerWeights& w, int n) {
   add_to_states(b_.normed.data(), n);
 }
 
-void Engine::run_batch(std::span<const std::int32_t> tokens) {
+void Engine::output_layer(int first, int n, float* rows) {
+  const Timer timer(profile, &Profile::logits);
+  const std::size_t h = z(config_.hidden);
+  for (std::size_t t = z(first); t < z(n); ++t) kernels_.rms_norm(&b_.x[t * h], model_.final_norm(), config_.norm_eps, config_.hidden, &b_.normed[(t - z(first)) * h]);
+  const Product out[] = {{&model_.embedding(), rows}};
+  multiply(out, b_.normed.data(), n - first);
+}
+
+void Engine::guess_after_layer(int layer, int n) {
+  output_layer(n - 1, n, b_.logits.data());
+  const auto logits = b_.logits.first(z(config_.vocab));
+  const auto best = std::max_element(logits.begin(), logits.end());
+  double sum = 0;
+  for (const float v : logits) sum += std::exp(v - *best);
+  xray->guess[z(layer)] = static_cast<std::int32_t>(best - logits.begin());
+  xray->guess_p[z(layer)] = static_cast<float>(1.0 / sum);
+}
+
+void Engine::run_batch(std::span<const std::int32_t> tokens, bool look_inside) {
   const int n = static_cast<int>(tokens.size());
   const Matrix& e = model_.embedding();
   {
@@ -243,8 +279,9 @@ void Engine::run_batch(std::span<const std::int32_t> tokens) {
   }
   for (int i = 0; i < config_.layers; ++i) {
     const LayerWeights& w = model_.layers()[z(i)];
-    attention(w, i, n);
+    attention(w, i, n, look_inside);
     feed_forward(w, n);
+    if (look_inside) guess_after_layer(i, n);
   }
   position_ += n;
 }
@@ -256,18 +293,17 @@ std::span<const float> Engine::forward(std::span<const std::int32_t> tokens, Log
   for (const std::int32_t id : tokens)
     if (id < 0 || id >= config_.vocab) throw Error("token id " + std::to_string(id) + " is outside the vocabulary");
 
-  const std::size_t h = z(config_.hidden), vocab = z(config_.vocab);
+  if (xray && xray->context < options_.context) throw Error("the X-ray was made for a smaller context");
+
+  const std::size_t vocab = z(config_.vocab);
   std::size_t rows = 0;
   for (std::size_t start = 0; start < tokens.size(); start += z(options_.batch)) {
     const std::size_t n = std::min(z(options_.batch), tokens.size() - start);
-    run_batch(tokens.subspan(start, n));
     const bool last = start + n == tokens.size();
+    run_batch(tokens.subspan(start, n), xray && last && want == Logits::Last);
     if (want == Logits::None || (want == Logits::Last && !last)) continue;
-    const Timer timer(profile, &Profile::logits);
     const std::size_t first = want == Logits::All ? 0 : n - 1;
-    for (std::size_t t = first; t < n; ++t) kernels_.rms_norm(&b_.x[t * h], model_.final_norm(), config_.norm_eps, config_.hidden, &b_.normed[(t - first) * h]);
-    const Product out[] = {{&model_.embedding(), &b_.logits[rows * vocab]}};
-    multiply(out, b_.normed.data(), static_cast<int>(n - first));
+    output_layer(static_cast<int>(first), static_cast<int>(n), &b_.logits[rows * vocab]);
     rows += n - first;
   }
   return b_.logits.first(rows * vocab);
